@@ -153,6 +153,10 @@
   <!-- 保養 -->
   <section id="p-maint" class="page">
     <div class="card">
+      <h2>📅 期限提醒 <button class="link" style="float:right" onclick="openDue()">＋ 新增</button></h2>
+      <div id="due-list"></div>
+    </div>
+    <div class="card">
       <h2>🔧 保養狀態 <span class="muted" style="float:right;font-weight:400" id="m-odo"></span></h2>
       <div id="m-status"></div>
     </div>
@@ -209,7 +213,7 @@
     </div>
     <div class="card chart-card">
       <h2>每月花費（元）</h2>
-      <div class="legend"><span><i style="background:var(--s1)"></i>油錢</span><span><i style="background:var(--s2)"></i>保養</span></div>
+      <div class="legend"><span><i style="background:var(--s1)"></i>油錢</span><span><i style="background:var(--s2)"></i>保養・規費</span></div>
       <div class="chart" id="c-month"></div>
       <details><summary>數據表</summary><div class="tbl" id="d-month"></div></details>
     </div>
@@ -282,6 +286,41 @@
       <button class="link" onclick="$('carmodal').classList.remove('on')">取消</button>
       <button class="link" id="v-delete" style="color:var(--over);display:none" onclick="deleteCar()">刪除這台車</button>
     </div>
+  </div>
+</div>
+
+<div class="modal" id="duemodal" onclick="if(event.target===this)this.classList.remove('on')">
+  <div class="card">
+    <h2 id="due-title">📅 新增期限</h2>
+    <div class="chips" id="due-presets"></div>
+    <label>項目</label>
+    <input id="due-name" type="text" maxlength="30" style="font-size:18px">
+    <label>到期日</label>
+    <input id="due-date" type="date">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div><label>每幾個月一次（0 = 只有一次）</label><input id="due-months" type="number" inputmode="numeric" style="font-size:18px"></div>
+      <div><label>提前幾天提醒</label><input id="due-notify" type="number" inputmode="numeric" style="font-size:18px"></div>
+    </div>
+    <label>備註（選填）</label>
+    <input id="due-note" type="text" style="font-size:16px">
+    <button class="btn" id="due-submit" onclick="saveDue()">儲存</button>
+    <div style="display:flex;justify-content:space-between">
+      <button class="link" onclick="$('duemodal').classList.remove('on')">取消</button>
+      <button class="link" id="due-delete" style="color:var(--over);display:none" onclick="deleteDue()">刪除</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="donemodal" onclick="if(event.target===this)this.classList.remove('on')">
+  <div class="card">
+    <h2 id="done-title">✓ 完成</h2>
+    <p class="muted" id="done-next" style="margin:0"></p>
+    <label>花費（選填，會記到保養紀錄、算進每月花費）</label>
+    <input id="done-amount" type="number" inputmode="numeric">
+    <label>辦理日期</label>
+    <input id="done-date" type="date">
+    <button class="btn" id="done-submit" onclick="completeDue()">完成</button>
+    <button class="link" onclick="$('donemodal').classList.remove('on')">取消</button>
   </div>
 </div>
 
@@ -565,9 +604,15 @@ function render(d) {
   $('odo-hint').textContent = d.curOdo ? ('上次 ' + fmt(d.curOdo) + ' km' + (d.lastFuelTime ? '，' + Math.round((Date.now() - d.lastFuelTime) / 864e5) + ' 天前' : '') + (d.estOdo > d.curOdo ? '　（已預估目前里程，改最後幾位就好）' : '')) : '第一次使用：輸入目前里程表數字';
   $('quick').innerHTML = d.quick.map(v => `<button class="chip" onclick="pickAmount(${v})">$${v}</button>`).join('');
 
+  const dueWarn = (d.deadlines || []).filter(x => x.level !== 'ok');
   const warn = d.maintStatus.filter(s => s.level === 'over' || s.level === 'soon');
-  $('alerts').innerHTML = warn.map(s => `<span class="alert ${s.level}" onclick="go('maint')">${s.level === 'over' ? '⚠ 該' : '⏰ 快要'}換${esc(s.name)}了　${remainText(s)}</span>`).join('');
+  $('alerts').innerHTML = dueWarn.map(x => `<span class="alert ${x.level}" onclick="go('maint')">${x.level === 'over' ? '⚠' : '📅'} ${esc(x.name)}　${dueText(x)}（${x.due.replace(/-/g, '/')}）</span>`).join('') + warn.map(s => `<span class="alert ${s.level}" onclick="go('maint')">${s.level === 'over' ? '⚠ 該' : '⏰ 快要'}換${esc(s.name)}了　${remainText(s)}</span>`).join('');
 
+  $('due-list').innerHTML = (d.deadlines || []).length ? d.deadlines.map((x, i) => `<div class="row">
+    <div style="flex:1;min-width:0" onclick="openDue(${i})"><b>${esc(x.name)}</b>　<span class="lv-${x.level}">${dueText(x)}</span>
+      <div class="muted">${x.due.replace(/-/g, '/')}${x.months ? '・每 ' + (x.months % 12 ? x.months + ' 個月' : x.months / 12 + ' 年') : '・一次性'}${x.note ? '・' + esc(x.note) : ''}</div></div>
+    <button class="chip" onclick="openDone(${i})">✓ 完成</button></div>`).join('')
+    : '<div class="muted">還沒有設定。按「＋ 新增」加入排氣定檢、強制險、牌照稅等到期日。</div>';
   $('m-odo').textContent = '目前約 ' + fmt(d.estOdo) + ' km';
   $('m-status').innerHTML = d.maintStatus.length ? d.maintStatus.map(s => {
     const pct = Math.max(s.pctKm || 0, s.pctTime || 0);
@@ -586,7 +631,7 @@ function render(d) {
     <div><b>${fdate(f.time)}</b>　${fmt(f.odo)} km<div class="muted">$${fmt(f.amount)}・${fmt(f.liters, 2)} L${f.full ? '' : '・未加滿'}${f.note ? '・' + esc(f.note) : ''}</div></div>
     <div style="text-align:right">${f.anomaly ? '<b class="lv-soon">異常</b><div class="muted">里程有誤或漏記？</div>' : `<b>${f.kmpl ? fmt(f.kmpl, 1) : '–'}</b><div class="muted">${f.dist ? fmt(f.dist) + ' km' : 'km/L'}</div>`}</div></div>`).join('') : '<div class="muted">還沒有紀錄</div>';
   $('maint-list').innerHTML = d.maintList.length ? d.maintList.map(m => `<div class="row">
-    <div><b>${fdate(m.time)}</b>　${esc(m.items)}<div class="muted">${fmt(m.odo)} km${m.note ? '・' + esc(m.note) : ''}</div></div>
+    <div><b>${fdate(m.time)}</b>　${esc(m.items)}<div class="muted">${m.odo ? fmt(m.odo) + ' km' : ''}${m.note ? (m.odo ? '・' : '') + esc(m.note) : ''}</div></div>
     <div>${m.amount ? '$' + fmt(m.amount) : ''}</div></div>`).join('') : '<div class="muted">還沒有紀錄</div>';
   if ($('p-trend').classList.contains('on')) renderTrends();
 }
@@ -653,6 +698,78 @@ function undo(type) {
   if (!confirm('確定刪除「' + CUR + '」最後登記的一筆' + (type === 'fuel' ? '加油' : '保養') + '紀錄？')) return;
   api(type === 'fuel' ? 'undoLastFuel' : 'undoLastMaint', { vehicle: CUR }).then(d => { render(d); toast('已刪除'); })
     .catch(e => toast('❌ ' + e.message, 4000));
+}
+
+/* ---------- 期限提醒 ---------- */
+const DUE_PRESETS = [
+  { name: '排氣定檢', months: 12, notify: 30, note: '出廠滿 5 年起每年；行照發照月份前後 1 個月內' },
+  { name: '強制險', months: 12, notify: 30, note: '' },
+  { name: '任意險', months: 12, notify: 30, note: '' },
+  { name: '牌照稅', months: 12, notify: 14, note: '151–250cc 每年 800 元' },
+  { name: '燃料費', months: 12, notify: 14, note: '151–250cc 每年 450 元' },
+];
+const dueText = x => x.daysLeft < 0 ? '超過 ' + (-x.daysLeft) + ' 天' : x.daysLeft === 0 ? '今天到期' : '剩 ' + x.daysLeft + ' 天';
+let DUE_EDIT = null;
+
+function openDue(i) {
+  DUE_EDIT = i == null ? null : D.deadlines[i];
+  const x = DUE_EDIT || { name: '', due: today(), months: 12, notify: 30, note: '' };
+  $('due-title').textContent = DUE_EDIT ? '📅 編輯：' + x.name : '📅 新增期限';
+  const have = new Set((D.deadlines || []).map(z => z.name));
+  $('due-presets').innerHTML = DUE_EDIT ? '' : DUE_PRESETS.filter(p => !have.has(p.name)).map((p, k) => `<button class="chip" data-k="${DUE_PRESETS.indexOf(p)}">${p.name}</button>`).join('');
+  $('due-name').value = x.name; $('due-date').value = x.due; $('due-months').value = x.months || 0;
+  $('due-notify').value = x.notify; $('due-note').value = x.note;
+  $('due-delete').style.display = DUE_EDIT ? 'inline' : 'none';
+  $('duemodal').classList.add('on');
+}
+$('due-presets').addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  const p = DUE_PRESETS[+b.dataset.k];
+  document.querySelectorAll('#due-presets .chip').forEach(x => x.classList.toggle('on', x === b));
+  $('due-name').value = p.name; $('due-months').value = p.months; $('due-notify').value = p.notify; $('due-note').value = p.note;
+  $('due-date').focus();
+});
+
+function saveDue() {
+  const data = { vehicle: CUR, name: $('due-name').value.trim(), due: $('due-date').value, months: $('due-months').value,
+    notify: $('due-notify').value, note: $('due-note').value };
+  if (!data.name) return toast('請輸入項目');
+  if (!data.due) return toast('請選到期日');
+  if (DUE_EDIT) { data.row = DUE_EDIT.row; data.oldName = DUE_EDIT.name; }
+  const btn = $('due-submit'); btn.disabled = true;
+  api('saveDeadline', data).then(d => { $('duemodal').classList.remove('on'); render(d); toast('✅ 已儲存'); })
+    .catch(e => toast('❌ ' + e.message, 4000)).finally(() => { btn.disabled = false; });
+}
+
+function deleteDue() {
+  if (!DUE_EDIT || !confirm('確定刪除「' + DUE_EDIT.name + '」？')) return;
+  api('deleteDeadline', { vehicle: CUR, row: DUE_EDIT.row, name: DUE_EDIT.name })
+    .then(d => { $('duemodal').classList.remove('on'); render(d); toast('已刪除'); })
+    .catch(e => toast('❌ ' + e.message, 4000));
+}
+
+let DONE = null;
+function nextDue(x) {
+  if (!x.months) return null;
+  const [y, m, dd] = x.due.split('-').map(Number);
+  const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+  let k = 1, n;
+  do { n = new Date(y, m - 1 + x.months * k, 1); n.setDate(Math.min(dd, new Date(n.getFullYear(), n.getMonth() + 1, 0).getDate())); k++; } while (n <= t0);
+  return n;
+}
+function openDone(i) {
+  DONE = D.deadlines[i];
+  const n = nextDue(DONE);
+  $('done-title').textContent = '✓ 完成：' + DONE.name;
+  $('done-next').textContent = n ? '下次到期日會設為 ' + fdateY(n.getTime()) : '這是一次性項目，完成後會從清單移除';
+  $('done-amount').value = ''; $('done-date').value = today();
+  $('donemodal').classList.add('on');
+}
+function completeDue() {
+  const btn = $('done-submit'); btn.disabled = true;
+  api('completeDeadline', { vehicle: CUR, row: DONE.row, name: DONE.name, amount: $('done-amount').value, date: $('done-date').value })
+    .then(d => { $('donemodal').classList.remove('on'); render(d); toast('✅ ' + DONE.name + ' 已完成'); })
+    .catch(e => toast('❌ ' + e.message, 4000)).finally(() => { btn.disabled = false; });
 }
 
 /* ---------- 趨勢 ---------- */
@@ -771,9 +888,9 @@ function renderTrends() {
     n: months.length, zero: true,
     xLabel: i => ym(months[i]).slice(2),
     series: [{ kind: 'bar', color: 'var(--s1)', values: fv, stack: true }, { kind: 'bar', color: 'var(--s2)', values: mv, stack: true }],
-    tip: i => `${ym(months[i])}${months[i] === monthStart(now) ? '（本月進行中）' : ''}<br>油錢 <b>$${fmt(fv[i])}</b><br>保養 <b>$${fmt(mv[i])}</b><br>合計 $${fmt(fv[i] + mv[i])}`,
+    tip: i => `${ym(months[i])}${months[i] === monthStart(now) ? '（本月進行中）' : ''}<br>油錢 <b>$${fmt(fv[i])}</b><br>保養・規費 <b>$${fmt(mv[i])}</b><br>合計 $${fmt(fv[i] + mv[i])}`,
   });
-  table('d-month', ['月份', '油錢', '保養', '合計'], months.map((m, i) => [ym(m), fmt(fv[i]), fmt(mv[i]), fmt(fv[i] + mv[i])]).reverse());
+  table('d-month', ['月份', '油錢', '保養・規費', '合計'], months.map((m, i) => [ym(m), fmt(fv[i]), fmt(mv[i]), fmt(fv[i] + mv[i])]).reverse());
 
   // 4. 每公里油錢
   // 以「每次加滿時的金額 ÷ 這段實際騎的里程」計算，進行中的月份不會因為先加油後騎車而偏高

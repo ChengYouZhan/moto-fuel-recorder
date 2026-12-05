@@ -9,8 +9,9 @@ const SHEET_MAINT = '保養紀錄';
 const SHEET_ITEMS = '保養項目';
 const SHEET_CONF = '設定';
 const SHEET_CARS = '車輛';
+const SHEET_DUE = '期限';
 const DAY = 24 * 3600 * 1000;
-const SCHEMA = '2';
+const SCHEMA = '3';
 
 // Google 登入用的 OAuth Client ID（公開資訊，不是密碼）
 const GOOGLE_CLIENT_ID = '925174537220-kp3aqvar48kl9cu475puk58cga7v0gv0.apps.googleusercontent.com';
@@ -19,6 +20,7 @@ const FUEL_HEADERS = ['時間', '里程', '金額', '油價', '公升', '加滿'
 const MAINT_HEADERS = ['時間', '里程', '項目', '金額', '備註', '車輛'];
 const ITEM_HEADERS = ['項目', '間隔公里', '間隔月數', '備註', '車輛（空白=全部車）'];
 const CAR_HEADERS = ['名稱', '油種', '手動油價', '備註'];
+const DUE_HEADERS = ['車輛', '項目', '到期日', '週期月數', '提前提醒天數', '備註'];
 const DEFAULT_CAR = 'JET SL 158';
 const FUEL_TYPES = ['92', '95', '98', '柴油'];
 
@@ -102,6 +104,9 @@ function doPost(e) {
         addVehicle: () => addVehicle_(d),
         updateVehicle: () => updateVehicle_(d),
         deleteVehicle: () => deleteVehicle_(d),
+        saveDeadline: () => saveDeadline_(d),
+        deleteDeadline: () => deleteDeadline_(d),
+        completeDeadline: () => completeDeadline_(d),
         importFuel: () => importFuel_(d),
         importMaint: () => importMaint_(d),
       };
@@ -122,7 +127,7 @@ function doPost(e) {
 function setup_() {
   const props = PropertiesService.getScriptProperties();
   const ss = SpreadsheetApp.getActive();
-  if (props.getProperty('SCHEMA') === SCHEMA && ss.getSheetByName(SHEET_CARS)) return;
+  if (props.getProperty('SCHEMA') === SCHEMA && ss.getSheetByName(SHEET_CARS) && ss.getSheetByName(SHEET_DUE)) return;
 
   const ensure = (name, headers, rows) => {
     let sh = ss.getSheetByName(name);
@@ -139,6 +144,7 @@ function setup_() {
   ensure(SHEET_CONF, ['設定', '值'], [['手動油價', '']]);
   const oldType = String(getConf_()['油種'] || '92').trim();
   ensure(SHEET_CARS, CAR_HEADERS, [[DEFAULT_CAR, FUEL_TYPES.indexOf(oldType) >= 0 ? oldType : '92', '', '']]);
+  ensure(SHEET_DUE, DUE_HEADERS);
 
   // 舊版資料表補上「車輛」欄標題（舊資料的車輛欄空白 = 第一台車）
   [[SHEET_FUEL, FUEL_HEADERS], [SHEET_MAINT, MAINT_HEADERS], [SHEET_ITEMS, ITEM_HEADERS]].forEach(([name, h]) => {
@@ -211,7 +217,7 @@ function updateVehicle_(d) {
 
   if (newName !== car.name) {
     const isFirst = cars[0].name === car.name;
-    [[SHEET_FUEL, 8], [SHEET_MAINT, 6], [SHEET_ITEMS, 5]].forEach(([name, col]) => {
+    [[SHEET_FUEL, 8], [SHEET_MAINT, 6], [SHEET_ITEMS, 5], [SHEET_DUE, 1]].forEach(([name, col]) => {
       const s2 = sheet_(name);
       const m = s2.getLastRow();
       if (m < 2) return;
@@ -235,7 +241,7 @@ function deleteVehicle_(d) {
   if (cars.length <= 1) throw new Error('至少要保留一台車');
   const car = resolveCar_(d.vehicle, cars);
   const def = cars[0].name;
-  if (readFuel_(car.name, def).length || readMaint_(car.name, def).length) {
+  if (readFuel_(car.name, def).length || readMaint_(car.name, def).length || readDue_(car.name, def).length) {
     throw new Error('「' + car.name + '」還有紀錄，請先到試算表刪除或改到其他車，再刪除車輛');
   }
   const sh = sheet_(SHEET_CARS);
@@ -243,6 +249,100 @@ function deleteVehicle_(d) {
   const i = names.indexOf(car.name);
   if (i >= 0) sh.deleteRow(i + 2);
   return getDashboard_(cars.find(c => c.name !== car.name).name);
+}
+
+/* ---------------- 期限提醒（驗車、保險、稅） ---------------- */
+
+const tz_ = () => Session.getScriptTimeZone();
+const ymd_ = d => Utilities.formatDate(d, tz_(), 'yyyy-MM-dd');
+const parseYmd_ = s => {
+  const m = String(s || '').match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (!m) throw new Error('日期格式錯誤');
+  return new Date(+m[1], m[2] - 1, +m[3]);
+};
+function addMonthsDate_(d, n) {
+  const r = new Date(d.getFullYear(), d.getMonth() + n, 1);
+  const last = new Date(r.getFullYear(), r.getMonth() + 1, 0).getDate();
+  r.setDate(Math.min(d.getDate(), last));
+  return r;
+}
+function todayMid_() { return parseYmd_(ymd_(new Date())); }
+
+function readDue_(carName, defName) {
+  const sh = sheet_(SHEET_DUE);
+  const n = sh.getLastRow();
+  if (n < 2) return [];
+  const today = todayMid_().getTime();
+  const out = [];
+  sh.getRange(2, 1, n - 1, 6).getValues().forEach((r, i) => {
+    if (carOf_(r[0], defName) !== carName || !String(r[1]).trim()) return;
+    const due = r[2] instanceof Date ? r[2] : (r[2] ? new Date(r[2]) : null);
+    if (!due || isNaN(due)) return;
+    const dueMid = parseYmd_(ymd_(due));
+    const notify = r[4] === '' ? 30 : Number(r[4]) || 0;
+    const daysLeft = Math.round((dueMid.getTime() - today) / DAY);
+    out.push({
+      row: i + 2, name: String(r[1]).trim(), due: ymd_(dueMid), months: Number(r[3]) || 0, notify,
+      note: String(r[5] || ''), daysLeft, level: daysLeft < 0 ? 'over' : daysLeft <= notify ? 'soon' : 'ok',
+    });
+  });
+  out.sort((a, b) => a.daysLeft - b.daysLeft);
+  return out;
+}
+
+/** 取得並確認這一列屬於這台車、項目名稱相符，避免試算表被改過後改錯列 */
+function dueRow_(d, car, defName) {
+  const row = Number(d.row);
+  const sh = sheet_(SHEET_DUE);
+  if (!(row >= 2) || row > sh.getLastRow()) throw new Error('找不到這個項目，請重新整理');
+  const r = sh.getRange(row, 1, 1, 2).getValues()[0];
+  if (carOf_(r[0], defName) !== car.name || String(r[1]).trim() !== String(d.oldName || d.name).trim()) throw new Error('資料已變動，請重新整理');
+  return row;
+}
+
+function saveDeadline_(d) {
+  const cars = getCars_();
+  const car = resolveCar_(d.vehicle, cars);
+  const name = String(d.name || '').trim();
+  if (!name) throw new Error('請輸入項目名稱');
+  const due = parseYmd_(d.due);
+  const months = Math.max(0, Math.round(Number(d.months) || 0));
+  const notify = Math.max(0, Math.round(Number(d.notify) || 0));
+  const vals = [car.name, name, due, months || '', notify, String(d.note || '')];
+  const sh = sheet_(SHEET_DUE);
+  if (d.row) sh.getRange(dueRow_(d, car, cars[0].name), 1, 1, 6).setValues([vals]);
+  else sh.appendRow(vals);
+  return getDashboard_(car.name);
+}
+
+function deleteDeadline_(d) {
+  const cars = getCars_();
+  const car = resolveCar_(d.vehicle, cars);
+  sheet_(SHEET_DUE).deleteRow(dueRow_(d, car, cars[0].name));
+  return getDashboard_(car.name);
+}
+
+/** 完成：到期日往後推一個週期（推到今天之後）；一次性項目直接刪除；有金額就記到保養紀錄 */
+function completeDeadline_(d) {
+  const cars = getCars_();
+  const car = resolveCar_(d.vehicle, cars);
+  const sh = sheet_(SHEET_DUE);
+  const row = dueRow_(d, car, cars[0].name);
+  const r = sh.getRange(row, 1, 1, 6).getValues()[0];
+  const months = Number(r[3]) || 0;
+  if (months > 0) {
+    let next = addMonthsDate_(parseYmd_(ymd_(new Date(r[2]))), months);
+    const today = todayMid_();
+    while (next <= today) next = addMonthsDate_(next, months);
+    sh.getRange(row, 3).setValue(next);
+  } else {
+    sh.deleteRow(row);
+  }
+  const amount = Number(d.amount) || 0;
+  if (amount > 0) {
+    sheet_(SHEET_MAINT).appendRow([d.date ? parseYmd_(d.date) : new Date(), Number(d.odo) || '', String(r[1]).trim(), amount, '期限項目', car.name]);
+  }
+  return getDashboard_(car.name);
 }
 
 /* ---------------- 油價 ---------------- */
@@ -466,6 +566,7 @@ function getDashboard_(vehicle) {
     months: Object.keys(months).map(k => Object.assign({ month: k }, months[k])),
     quick,
     maintStatus,
+    deadlines: readDue_(car.name, def),
     itemNames: items.map(i => i.name),
     fuelList: fuel.slice(-40).reverse().map(f => ({
       time: f.time, odo: f.odo, amount: f.amount, liters: f.liters, full: f.full, kmpl: f.kmpl || null, dist: f.dist || null, anomaly: !!f.anomaly, note: f.note,
