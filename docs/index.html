@@ -50,6 +50,11 @@
   .mbar .t{width:56px;color:var(--sub)}
   .mbar .b{flex:1;height:14px;background:var(--line);border-radius:4px;overflow:hidden;display:flex}
   .mbar .v{width:70px;text-align:right;font-variant-numeric:tabular-nums}
+  .modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:10;padding:16px}
+  .modal.on{display:flex}
+  .modal .card{max-width:360px;width:100%;text-align:center}
+  #qr{background:#fff;padding:12px;border-radius:12px;display:inline-block;margin:8px 0}
+  #qr img,#qr svg{display:block;width:240px;height:240px}
   .loading{text-align:center;color:var(--sub);padding:40px 0}
 </style>
 </head>
@@ -148,7 +153,7 @@
       <h2>保養紀錄 <button class="link" style="float:right" onclick="undo('maint')">刪除最新一筆</button></h2>
       <div id="maint-list"></div>
     </div>
-    <p class="muted" style="text-align:center">資料都在你的 Google 試算表裡，要改錯字直接去試算表改。<br><button class="link" onclick="resetConfig()">重新設定連線</button></p>
+    <p class="muted" style="text-align:center">資料都在你的 Google 試算表裡，要改錯字直接去試算表改。<br><button class="link" onclick="showShare()">📱 加到其他裝置</button>　<button class="link" onclick="resetConfig()">重新設定連線</button></p>
   </section>
 </div>
 
@@ -158,6 +163,17 @@
   <button data-p="log" onclick="go('log')">📊 紀錄</button>
 </nav>
 <div id="toast"></div>
+<div class="modal" id="share" onclick="if(event.target===this)this.classList.remove('on')">
+  <div class="card">
+    <h2>📱 加到其他裝置</h2>
+    <p class="muted" style="margin:0">用新裝置的相機掃描，或把連結傳過去點開，就會自動完成設定。</p>
+    <div id="qr"></div>
+    <button class="btn" onclick="copyShare()">複製設定連結</button>
+    <p class="muted" style="color:var(--over)">⚠ 這個連結含有密鑰，不要傳給別人。外流的話在 Apps Script 執行 resetToken。</p>
+    <button class="link" onclick="$('share').classList.remove('on')">關閉</button>
+  </div>
+</div>
+<script src="qrcode.js"></script>
 
 <script>
 let D = null;
@@ -212,6 +228,42 @@ function resetConfig() {
   go('setup');
 }
 
+/* ---------- 設定連結（換裝置免輸入） ---------- */
+function shareLink() {
+  const code = btoa(JSON.stringify({ u: CFG.url, t: CFG.token })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return location.origin + location.pathname + '#setup=' + code;
+}
+
+function showShare() {
+  if (!CFG) return;
+  const qr = qrcode(0, 'M'); qr.addData(shareLink()); qr.make();
+  $('qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+  $('share').classList.add('on');
+}
+
+function copyShare() {
+  const link = shareLink();
+  (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject())
+    .then(() => toast('✅ 已複製，傳到新裝置點開即可'))
+    .catch(() => prompt('複製這個連結：', link));
+}
+
+/** 網址帶 #setup=… 時自動寫入設定，並把網址清乾淨 */
+function readSetupHash() {
+  const m = location.hash.match(/setup=([\w-]+)/);
+  if (!m) return;
+  history.replaceState(null, '', location.pathname);
+  try {
+    const j = JSON.parse(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')));
+    if (j.u && j.t) {
+      CFG = { url: j.u, token: j.t };
+      localStorage.setItem('motoCfg', JSON.stringify(CFG));
+      localStorage.removeItem('motoDash');
+      setTimeout(() => toast('✅ 已自動完成設定'), 300);
+    }
+  } catch (e) { toast('❌ 設定連結格式錯誤'); }
+}
+
 function showPending() {
   const n = getQueue().length;
   $('pending').style.display = n ? 'block' : 'none';
@@ -242,6 +294,7 @@ function ready(d) {
 }
 
 function load() {
+  readSetupHash();
   showPending();
   if (!CFG) { $('loading').style.display = 'none'; document.querySelector('nav').style.display = 'none'; go('setup'); return; }
   const cached = localStorage.getItem('motoDash');
