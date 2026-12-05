@@ -48,6 +48,24 @@ Google 試算表（加油紀錄、保養紀錄、保養項目、設定）
 
 新裝置打開後就會自動完成設定，再「安裝應用程式」就好。這個連結含有密鑰，不要傳給別人。
 
+## 四、Google 登入（跟著帳號走，換裝置免設定）
+
+設定好之後，任何裝置打開 App，按「使用 Google 登入」就能用。只有試算表擁有者的 Google 帳號能登入，其他帳號會被擋下。
+
+1. 到 Google Cloud Console（console.cloud.google.com）→ 建立新專案，例如 `moto-fuel`。
+2. 左上選單 → **Google Auth Platform**（或「API 和服務 → OAuth 同意畫面」）→ 開始設定
+   - 應用程式名稱：油耗本；使用者支援電子郵件：你自己
+   - 目標對象：**外部**
+   - 聯絡資訊：你自己 → 同意政策 → 建立
+3. **目標對象** → 測試使用者 → **新增使用者** → 填你自己的 Gmail。
+4. **用戶端** → **建立用戶端**
+   - 應用程式類型：**網頁應用程式**
+   - 已授權的 JavaScript 來源：`https://chengyouzhan.github.io`
+   - 建立後，複製「**用戶端 ID**」（結尾是 `.apps.googleusercontent.com`）。
+5. 把用戶端 ID 填進 `Code.gs` 的 `GOOGLE_CLIENT_ID`（記得重新部署成新版本），也填進 `docs/config.js` 的 `googleClientId`；`docs/config.js` 的 `apiUrl` 填 Apps Script 的 `/exec` 網址。
+
+用戶端 ID 和 API 網址都不是密碼，放在公開倉庫裡沒關係；真正的密鑰只會在 Google 驗證你是本人後才發給你的裝置。
+
 ## 日常使用：加完油
 
 1. 打開 App，里程欄已經預填「推估里程」，只要改最後幾位數。

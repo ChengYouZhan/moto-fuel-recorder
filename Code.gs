@@ -10,6 +10,9 @@ const SHEET_ITEMS = '保養項目';
 const SHEET_CONF = '設定';
 const DAY = 24 * 3600 * 1000;
 
+// Google 登入用的 OAuth Client ID（公開資訊，不是密碼）
+const GOOGLE_CLIENT_ID = '';
+
 const FUEL_HEADERS = ['時間', '里程', '金額', '油價', '公升', '加滿', '備註'];
 const MAINT_HEADERS = ['時間', '里程', '項目', '金額', '備註'];
 const ITEM_HEADERS = ['項目', '間隔公里', '間隔月數', '備註'];
@@ -41,15 +44,36 @@ const CONF_DEFAULT = [
  * 再到「執行記錄」複製密鑰，貼到 PWA 的設定畫面。
  */
 function getToken() {
+  const t = token_();
+  setup_();
+  Logger.log('你的密鑰：' + t);
+  return t;
+}
+
+function token_() {
   const props = PropertiesService.getScriptProperties();
   let t = props.getProperty('TOKEN');
   if (!t) {
     t = Utilities.getUuid().replace(/-/g, '');
     props.setProperty('TOKEN', t);
   }
-  setup_();
-  Logger.log('你的密鑰：' + t);
   return t;
+}
+
+/** 驗證 Google 登入的 ID token，確認是試算表擁有者本人，才發給密鑰 */
+function login_(idToken) {
+  if (!GOOGLE_CLIENT_ID) throw new Error('後端還沒設定 GOOGLE_CLIENT_ID');
+  if (!idToken) throw new Error('缺少登入資料');
+  const r = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(idToken), { muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) throw new Error('Google 登入驗證失敗');
+  const info = JSON.parse(r.getContentText());
+  const owner = String(Session.getEffectiveUser().getEmail()).toLowerCase();
+  if (info.aud !== GOOGLE_CLIENT_ID) throw new Error('Client ID 不符');
+  if (String(info.email_verified) !== 'true') throw new Error('Email 未驗證');
+  if (String(info.email).toLowerCase() !== owner) throw new Error('這個 Google 帳號（' + info.email + '）沒有權限');
+  if (Number(info.exp) * 1000 < Date.now()) throw new Error('登入已過期，請再試一次');
+  setup_();
+  return { token: token_() };
 }
 
 /** 想換密鑰（例如手機遺失）時執行這個，舊密鑰立刻失效 */
@@ -66,6 +90,10 @@ function doPost(e) {
   let res;
   try {
     const req = JSON.parse(e.postData.contents);
+    if (req.action === 'login') {
+      return ContentService.createTextOutput(JSON.stringify({ ok: true, data: login_(req.data && req.data.idToken) }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
     const token = PropertiesService.getScriptProperties().getProperty('TOKEN');
     if (!token || req.token !== token) throw new Error('密鑰錯誤');
     const actions = {

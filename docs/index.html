@@ -65,13 +65,20 @@
   <!-- 首次設定 -->
   <section id="p-setup" class="page">
     <div class="card">
-      <h2>🔑 連線設定（只要做一次）</h2>
-      <p class="muted">在 Apps Script 部署後複製「網頁應用程式網址」，再執行 getToken 取得密鑰。兩個都只存在這支手機上。</p>
-      <label>API 網址（…/exec 結尾）</label>
-      <input id="c-url" type="url" placeholder="https://script.google.com/macros/s/…/exec" style="font-size:15px">
-      <label>密鑰</label>
-      <input id="c-token" type="text" autocomplete="off" style="font-size:15px">
-      <button class="btn" id="c-submit" onclick="saveConfig()">連線</button>
+      <div id="g-box" style="display:none;text-align:center">
+        <h2 style="text-align:left">⛽ 油耗本</h2>
+        <p class="muted">用你的 Google 帳號登入，每台裝置只要按一次。</p>
+        <div id="g-btn" style="display:flex;justify-content:center;min-height:44px;margin:16px 0"></div>
+      </div>
+      <details id="manual-box">
+        <summary>手動輸入連線資料</summary>
+        <p class="muted">在 Apps Script 部署後複製「網頁應用程式網址」，再執行 getToken 取得密鑰。</p>
+        <label>API 網址（…/exec 結尾）</label>
+        <input id="c-url" type="url" placeholder="https://script.google.com/macros/s/…/exec" style="font-size:15px">
+        <label>密鑰</label>
+        <input id="c-token" type="text" autocomplete="off" style="font-size:15px">
+        <button class="btn" id="c-submit" onclick="saveConfig()">連線</button>
+      </details>
     </div>
   </section>
 
@@ -174,6 +181,8 @@
   </div>
 </div>
 <script src="qrcode.js"></script>
+<script src="config.js"></script>
+<script src="https://accounts.google.com/gsi/client" async></script>
 
 <script>
 let D = null;
@@ -205,7 +214,10 @@ async function api(action, data, cfg = CFG) {
   finally { clearTimeout(timer); }
   let j;
   try { j = await r.json(); } catch (e) { throw new Error('API 回應異常，請確認網址與部署的存取權是「所有人」'); }
-  if (!j.ok) throw new Error(j.error);
+  if (!j.ok) {
+    if (j.error === '密鑰錯誤' && cfg === CFG && CFG) { localStorage.removeItem('motoCfg'); CFG = null; setTimeout(showSetup, 0); }
+    throw new Error(j.error);
+  }
   return j.data;
 }
 
@@ -221,11 +233,47 @@ function saveConfig() {
     .finally(() => { btn.disabled = false; btn.textContent = '連線'; });
 }
 
+/* ---------- Google 登入 ---------- */
+const MC = window.MOTO_CONFIG || {};
+const googleReady = () => MC.apiUrl && MC.googleClientId;
+
+function initGoogle(tries = 0) {
+  if (!googleReady()) { $('manual-box').open = true; return; }
+  $('g-box').style.display = 'block';
+  if (!(window.google && google.accounts && google.accounts.id)) {
+    if (tries > 50) { $('g-btn').textContent = '無法載入 Google 登入，請檢查網路'; return; }
+    return setTimeout(() => initGoogle(tries + 1), 200);
+  }
+  google.accounts.id.initialize({ client_id: MC.googleClientId, callback: onGoogleLogin, auto_select: true, use_fedcm_for_prompt: true });
+  google.accounts.id.renderButton($('g-btn'), { theme: 'filled_blue', size: 'large', shape: 'pill', text: 'signin_with', locale: 'zh-TW' });
+  google.accounts.id.prompt();
+}
+
+function onGoogleLogin(resp) {
+  $('g-btn').style.opacity = .4;
+  const cfg = { url: MC.apiUrl, token: '' };
+  api('login', { idToken: resp.credential }, cfg)
+    .then(r => { cfg.token = r.token; return api('dashboard', null, cfg); })
+    .then(d => {
+      CFG = cfg; localStorage.setItem('motoCfg', JSON.stringify(cfg));
+      ready(d); toast('✅ 登入成功');
+    })
+    .catch(e => toast('❌ ' + e.message, 5000))
+    .finally(() => { $('g-btn').style.opacity = 1; });
+}
+
+function showSetup() {
+  $('loading').style.display = 'none';
+  document.querySelector('nav').style.display = 'none';
+  go('setup');
+  initGoogle();
+}
+
 function resetConfig() {
   if (!confirm('要重新輸入 API 網址和密鑰嗎？')) return;
   $('c-url').value = CFG ? CFG.url : ''; $('c-token').value = '';
-  document.querySelector('nav').style.display = 'none';
-  go('setup');
+  localStorage.removeItem('motoCfg'); localStorage.removeItem('motoDash'); CFG = null;
+  showSetup();
 }
 
 /* ---------- 設定連結（換裝置免輸入） ---------- */
@@ -296,7 +344,7 @@ function ready(d) {
 function load() {
   readSetupHash();
   showPending();
-  if (!CFG) { $('loading').style.display = 'none'; document.querySelector('nav').style.display = 'none'; go('setup'); return; }
+  if (!CFG) return showSetup();
   const cached = localStorage.getItem('motoDash');
   if (cached) ready(JSON.parse(cached));   // 先顯示上次的資料，打開秒開
   api('dashboard').then(d => { if (!cached) ready(d); else render(d); flushQueue(); })
