@@ -11,7 +11,7 @@ const SHEET_CONF = '設定';
 const DAY = 24 * 3600 * 1000;
 
 // Google 登入用的 OAuth Client ID（公開資訊，不是密碼）
-const GOOGLE_CLIENT_ID = '';
+const GOOGLE_CLIENT_ID = '925174537220-kp3aqvar48kl9cu475puk58cga7v0gv0.apps.googleusercontent.com';
 
 const FUEL_HEADERS = ['時間', '里程', '金額', '油價', '公升', '加滿', '備註'];
 const MAINT_HEADERS = ['時間', '里程', '項目', '金額', '備註'];

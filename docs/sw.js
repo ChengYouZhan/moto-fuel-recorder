@@ -1,5 +1,5 @@
 // 改了前端檔案就把版本號 +1，手機才會更新
-const CACHE = 'motofuel-v3';
+const CACHE = 'motofuel-v4';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'qrcode.js', 'config.js'];
 
 self.addEventListener('install', e => {
