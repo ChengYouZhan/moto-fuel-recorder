@@ -100,6 +100,8 @@ function doPost(e) {
         addMaint: () => addMaint_(d),
         undoLastMaint: () => undoLast_(SHEET_MAINT, 6, d.vehicle),
         addVehicle: () => addVehicle_(d),
+        updateVehicle: () => updateVehicle_(d),
+        deleteVehicle: () => deleteVehicle_(d),
         importFuel: () => importFuel_(d),
         importMaint: () => importMaint_(d),
       };
@@ -188,6 +190,59 @@ function addVehicle_(d) {
   const fuel = FUEL_TYPES.indexOf(String(d.fuel)) >= 0 ? String(d.fuel) : '92';
   sheet_(SHEET_CARS).appendRow([name, fuel, '', '']);
   return getDashboard_(name);
+}
+
+/** 修改車輛名稱／油種／手動油價；改名時一併更新所有紀錄的車輛欄 */
+function updateVehicle_(d) {
+  const cars = getCars_();
+  const car = resolveCar_(d.vehicle, cars);
+  const newName = String(d.name || '').trim() || car.name;
+  if (newName.length > 30) throw new Error('名稱太長');
+  if (newName !== car.name && cars.some(c => c.name === newName)) throw new Error('已經有「' + newName + '」了');
+  const fuel = FUEL_TYPES.indexOf(String(d.fuel)) >= 0 ? String(d.fuel) : car.fuel;
+  const manual = Number(d.manual) > 0 ? Number(d.manual) : '';
+
+  const sh = sheet_(SHEET_CARS);
+  const n = sh.getLastRow();
+  const names = n >= 2 ? sh.getRange(2, 1, n - 1, 1).getValues().map(r => String(r[0]).trim()) : [];
+  const i = names.indexOf(car.name);
+  if (i >= 0) sh.getRange(i + 2, 1, 1, 3).setValues([[newName, fuel, manual]]);
+  else sh.appendRow([newName, fuel, manual, '']);
+
+  if (newName !== car.name) {
+    const isFirst = cars[0].name === car.name;
+    [[SHEET_FUEL, 8], [SHEET_MAINT, 6], [SHEET_ITEMS, 5]].forEach(([name, col]) => {
+      const s2 = sheet_(name);
+      const m = s2.getLastRow();
+      if (m < 2) return;
+      const rg = s2.getRange(2, col, m - 1, 1);
+      const vals = rg.getValues();
+      let changed = false;
+      vals.forEach(r => {
+        const v = String(r[0]).trim();
+        // 保養項目的空白代表「全部車」，不要動；紀錄的空白代表第一台車，一起改名
+        if (v === car.name || (!v && isFirst && name !== SHEET_ITEMS)) { r[0] = newName; changed = true; }
+      });
+      if (changed) rg.setValues(vals);
+    });
+  }
+  return getDashboard_(newName);
+}
+
+/** 刪除車輛：只允許沒有任何紀錄的車，避免資料「消失」 */
+function deleteVehicle_(d) {
+  const cars = getCars_();
+  if (cars.length <= 1) throw new Error('至少要保留一台車');
+  const car = resolveCar_(d.vehicle, cars);
+  const def = cars[0].name;
+  if (readFuel_(car.name, def).length || readMaint_(car.name, def).length) {
+    throw new Error('「' + car.name + '」還有紀錄，請先到試算表刪除或改到其他車，再刪除車輛');
+  }
+  const sh = sheet_(SHEET_CARS);
+  const names = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues().map(r => String(r[0]).trim());
+  const i = names.indexOf(car.name);
+  if (i >= 0) sh.deleteRow(i + 2);
+  return getDashboard_(cars.find(c => c.name !== car.name).name);
 }
 
 /* ---------------- 油價 ---------------- */
@@ -400,7 +455,7 @@ function getDashboard_(vehicle) {
 
   return {
     vehicle: car.name,
-    vehicles: cars.map(c => ({ name: c.name, fuel: c.fuel })),
+    vehicles: cars.map(c => ({ name: c.name, fuel: c.fuel, manual: c.manual })),
     price,
     fuelType: car.fuel,
     curOdo, estOdo, kmPerDay,
@@ -417,6 +472,9 @@ function getDashboard_(vehicle) {
     })),
     maintList: maint.slice(-30).reverse(),
     totalFuel: fuel.length,
+    // 趨勢圖用的完整序列：[時間, 里程, 金額, 公升, 油耗(0=無), 異常(0/1)]
+    series: fuel.map(f => [f.time, f.odo, f.amount, Math.round(f.liters * 100) / 100, f.kmpl ? Math.round(f.kmpl * 100) / 100 : 0, f.anomaly ? 1 : 0]),
+    maintSeries: maint.map(m => [m.time, m.odo, m.amount]),
   };
 }
 

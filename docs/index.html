@@ -68,6 +68,25 @@
   .tbl th,.tbl td{border-bottom:1px solid var(--line);padding:6px 6px;text-align:left}
   .tbl th{color:var(--sub);font-weight:600}
   .bad{color:var(--over)}
+  /* 圖表：色票經 dataviz 驗證（淺／深色各自一組） */
+  :root{--s1:#257de0;--s2:#f47230;--grid:#e5e7eb}
+  @media (prefers-color-scheme:dark){:root{--s1:#338ced;--s2:#e76624;--grid:#2c3036}}
+  .chart{position:relative;margin-top:6px;touch-action:pan-y}
+  .chart svg{display:block;width:100%;overflow:visible}
+  .chart text{fill:var(--sub);font-size:11px;font-variant-numeric:tabular-nums}
+  .legend{display:flex;gap:14px;font-size:12px;color:var(--sub);margin-top:2px}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+  .legend i.ln{height:2px;width:14px;border-radius:1px;vertical-align:3px}
+  .legend i.dt{border-radius:50%}
+  .tip{position:absolute;top:0;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 9px;font-size:12px;box-shadow:0 4px 14px rgba(0,0,0,.15);white-space:nowrap;display:none;z-index:2}
+  .tip b{font-size:14px;color:var(--ink)}
+  .tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+  .tile{background:var(--card);border-radius:14px;padding:12px}
+  .tile b{display:block;font-size:22px;font-variant-numeric:tabular-nums}
+  .tile span{font-size:12px;color:var(--sub)}
+  .tile em{font-style:normal;font-size:12px;margin-left:4px}
+  .chart-card details summary{margin-top:6px;font-size:13px}
+  .empty{color:var(--sub);font-size:13px;padding:24px 0;text-align:center}
 </style>
 </head>
 <body>
@@ -158,15 +177,6 @@
   <!-- 紀錄 -->
   <section id="p-log" class="page">
     <div class="card">
-      <h2>📊 近 6 個月花費 <span class="muted" style="float:right;font-weight:400"><span style="color:var(--pri)">■</span> 油錢 <span style="color:var(--soon)">■</span> 保養</span></h2>
-      <div id="months"></div>
-      <div class="stats" style="margin-top:12px">
-        <div class="stat"><b id="s-recent">–</b><span>近 5 次 km/L</span></div>
-        <div class="stat"><b id="s-cpk">–</b><span>每公里油錢</span></div>
-        <div class="stat"><b id="s-kpd">–</b><span>每天約騎 km</span></div>
-      </div>
-    </div>
-    <div class="card">
       <h2>加油紀錄 <button class="link" style="float:right" onclick="undo('fuel')">刪除最新一筆</button></h2>
       <div id="fuel-list"></div>
     </div>
@@ -177,6 +187,39 @@
     <button class="btn ghost" onclick="openImport()">📥 匯入 CSV</button>
     <p class="muted" style="text-align:center">資料都在你的 Google 試算表裡，要改錯字直接去試算表改。<br>
       <button class="link" onclick="showShare()">📱 加到其他裝置</button>　<button class="link" onclick="resetConfig()">重新設定連線</button></p>
+  </section>
+
+  <!-- 趨勢 -->
+  <section id="p-trend" class="page">
+    <div class="chips" id="t-range" style="margin:0 0 12px">
+      <button class="chip" data-r="3">3 個月</button><button class="chip on" data-r="6">6 個月</button>
+      <button class="chip" data-r="12">1 年</button><button class="chip" data-r="0">全部</button>
+    </div>
+    <div class="tiles" id="t-tiles" style="margin-bottom:12px"></div>
+    <div class="card chart-card">
+      <h2>油耗趨勢（km/L）</h2>
+      <div class="legend"><span><i class="dt" style="background:var(--s1)"></i>每次加油</span><span><i class="ln" style="background:var(--s2)"></i>近 5 次平均</span></div>
+      <div class="chart" id="c-kmpl"></div>
+      <details><summary>數據表</summary><div class="tbl" id="d-kmpl"></div></details>
+    </div>
+    <div class="card chart-card">
+      <h2>每週里程（km）</h2>
+      <div class="chart" id="c-week"></div>
+      <details><summary>數據表</summary><div class="tbl" id="d-week"></div></details>
+    </div>
+    <div class="card chart-card">
+      <h2>每月花費（元）</h2>
+      <div class="legend"><span><i style="background:var(--s1)"></i>油錢</span><span><i style="background:var(--s2)"></i>保養</span></div>
+      <div class="chart" id="c-month"></div>
+      <details><summary>數據表</summary><div class="tbl" id="d-month"></div></details>
+    </div>
+    <div class="card chart-card">
+      <h2>每公里油錢（元/km，每月）</h2>
+      <p class="muted" style="margin:0">每次加滿的金額 ÷ 這段實際騎的里程</p>
+      <div class="chart" id="c-cpk"></div>
+      <details><summary>數據表</summary><div class="tbl" id="d-cpk"></div></details>
+    </div>
+    <p class="muted" style="text-align:center">每週里程依相鄰兩次加油的里程差，按天數平均分配到各週。<br>點圖表可看每個點的數值。</p>
   </section>
 
   <!-- CSV 匯入 -->
@@ -205,7 +248,8 @@
 <nav style="display:none">
   <button data-p="fuel" class="on" onclick="go('fuel')">⛽ 加油</button>
   <button data-p="maint" onclick="go('maint')">🔧 保養</button>
-  <button data-p="log" onclick="go('log')">📊 紀錄</button>
+  <button data-p="trend" onclick="go('trend')">📈 趨勢</button>
+  <button data-p="log" onclick="go('log')">📋 紀錄</button>
 </nav>
 <div id="toast"></div>
 
@@ -222,7 +266,7 @@
 
 <div class="modal" id="carmodal" onclick="if(event.target===this)this.classList.remove('on')">
   <div class="card">
-    <h2>🛵 新增車輛</h2>
+    <h2 id="v-title">🛵 新增車輛</h2>
     <label>名稱（例如車型或車牌）</label>
     <input id="v-name" type="text" maxlength="30" style="font-size:18px">
     <label>油種</label>
@@ -230,9 +274,14 @@
       <button class="chip on" data-f="92">92</button><button class="chip" data-f="95">95</button>
       <button class="chip" data-f="98">98</button><button class="chip" data-f="柴油">柴油</button>
     </div>
+    <label>手動油價（選填，填了就不抓中油牌價）</label>
+    <input id="v-manual" type="number" inputmode="decimal" step="0.1" placeholder="留空 = 自動抓中油牌價" style="font-size:16px">
     <button class="btn" id="v-submit" onclick="submitCar()">新增</button>
-    <p class="muted">改名或刪除車輛請到試算表的「車輛」工作表。不同車的保養週期，可在「保養項目」的「車輛」欄指定。</p>
-    <button class="link" onclick="$('carmodal').classList.remove('on')">取消</button>
+    <p class="muted">不同車的保養週期，可在試算表「保養項目」的「車輛」欄指定。</p>
+    <div style="display:flex;justify-content:space-between">
+      <button class="link" onclick="$('carmodal').classList.remove('on')">取消</button>
+      <button class="link" id="v-delete" style="color:var(--over);display:none" onclick="deleteCar()">刪除這台車</button>
+    </div>
   </div>
 </div>
 
@@ -255,6 +304,7 @@ function go(p) {
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.p === p));
   $('carbar').style.display = (p === 'setup' || p === 'import') ? 'none' : 'flex';
   window.scrollTo(0, 0);
+  if (p === 'trend' && D) renderTrends();
 }
 
 /* ---------- 連線設定 & API ---------- */
@@ -439,7 +489,8 @@ function switchCar(name) {
 
 $('carbar').addEventListener('click', e => {
   const b = e.target.closest('.chip'); if (!b) return;
-  if (b.dataset.add) { $('v-name').value = ''; $('carmodal').classList.add('on'); setTimeout(() => $('v-name').focus(), 50); }
+  if (b.dataset.add) openCarModal(false);
+  else if (b.dataset.edit) openCarModal(true);
   else switchCar(b.dataset.car);
 });
 $('v-fuel').addEventListener('click', e => {
@@ -447,17 +498,48 @@ $('v-fuel').addEventListener('click', e => {
   document.querySelectorAll('#v-fuel .chip').forEach(x => x.classList.toggle('on', x === b));
 });
 
+let CAR_EDIT = false;
+function openCarModal(edit) {
+  CAR_EDIT = edit;
+  const v = edit ? (D.vehicles || []).find(x => x.name === CUR) || { name: CUR, fuel: D.fuelType } : { name: '', fuel: '92', manual: 0 };
+  $('v-title').textContent = edit ? '⚙ 車輛設定：' + v.name : '🛵 新增車輛';
+  $('v-name').value = v.name;
+  $('v-manual').value = v.manual > 0 ? v.manual : '';
+  document.querySelectorAll('#v-fuel .chip').forEach(x => x.classList.toggle('on', x.dataset.f === v.fuel));
+  $('v-submit').textContent = edit ? '儲存' : '新增';
+  $('v-delete').style.display = edit && (D.vehicles || []).length > 1 ? 'inline' : 'none';
+  $('carmodal').classList.add('on');
+  if (!edit) setTimeout(() => $('v-name').focus(), 50);
+}
+
 function submitCar() {
   const name = $('v-name').value.trim();
   const fuel = (document.querySelector('#v-fuel .chip.on') || {}).dataset.f || '92';
+  const manual = $('v-manual').value;
   if (!name) return toast('請輸入名稱');
+  if (CAR_EDIT && name !== CUR && !confirm('要把「' + CUR + '」改名為「' + name + '」嗎？試算表裡這台車的紀錄會一起改。')) return;
   const btn = $('v-submit'); btn.disabled = true;
-  api('addVehicle', { name, fuel }).then(d => {
+  const old = CUR;
+  api(CAR_EDIT ? 'updateVehicle' : 'addVehicle', { vehicle: CUR, name, fuel, manual }).then(d => {
     $('carmodal').classList.remove('on');
+    if (CAR_EDIT && d.vehicle !== old) localStorage.removeItem('motoDash:' + old);
+    CUR = d.vehicle; localStorage.setItem('motoCar', CUR);
+    if (!CAR_EDIT) { resetForms(); go('fuel'); }
+    render(d);
+    toast(CAR_EDIT ? '✅ 已儲存' : '✅ 已新增「' + name + '」');
+  }).catch(e => toast('❌ ' + e.message, 5000)).finally(() => { btn.disabled = false; });
+}
+
+function deleteCar() {
+  if (!confirm('確定刪除「' + CUR + '」？（只有沒有任何紀錄的車可以刪除）')) return;
+  const old = CUR;
+  api('deleteVehicle', { vehicle: CUR }).then(d => {
+    $('carmodal').classList.remove('on');
+    localStorage.removeItem('motoDash:' + old);
     CUR = d.vehicle; localStorage.setItem('motoCar', CUR);
     resetForms(); render(d); go('fuel');
-    toast('✅ 已新增「' + name + '」');
-  }).catch(e => toast('❌ ' + e.message, 4000)).finally(() => { btn.disabled = false; });
+    toast('已刪除「' + old + '」');
+  }).catch(e => toast('❌ ' + e.message, 5000));
 }
 
 function focusOdo() { const o = $('f-odo'); o.focus(); o.select(); }
@@ -470,14 +552,11 @@ function render(d) {
 
   $('carbar').innerHTML = (d.vehicles || []).map(v =>
     `<button class="chip${v.name === d.vehicle ? ' on' : ''}" data-car="${esc(v.name)}">🛵 ${esc(v.name)}</button>`).join('') +
-    '<button class="chip" data-add="1">＋ 新增車輛</button>';
+    '<button class="chip" data-edit="1">⚙ 車輛設定</button><button class="chip" data-add="1">＋ 新增</button>';
 
   $('s-avg').textContent = fmt(d.avgKmpl, 1);
   $('s-last').textContent = fmt(d.lastKmpl, 1);
   $('s-month').textContent = '$' + fmt(d.thisMonth ? d.thisMonth.fuel : 0);
-  $('s-recent').textContent = fmt(d.recentKmpl, 1);
-  $('s-cpk').textContent = d.costPerKm ? '$' + fmt(d.costPerKm, 2) : '–';
-  $('s-kpd').textContent = d.kmPerDay ? fmt(d.kmPerDay, 0) : '–';
   $('kmpl-hint').textContent = d.segCount ? '' :
     (d.totalFuel ? '再加一次油（加到跳停）就會開始算油耗' : '記第一筆加油當起點，第二筆開始算油耗');
   $('price-info').textContent = d.price.price ? d.fuelType + (d.fuelType === '柴油' ? '' : ' 無鉛') + ' $' + d.price.price + '（' + d.price.source + '）' : '⚠ 抓不到油價';
@@ -503,16 +582,13 @@ function render(d) {
   if (!$('m-odo-in').value) $('m-odo-in').value = d.estOdo || '';
   if (!$('m-date').value) $('m-date').value = today();
 
-  const max = Math.max(1, ...d.months.map(m => m.fuel + m.maint));
-  $('months').innerHTML = d.months.map(m => `<div class="mbar"><span class="t">${m.month.slice(2).replace('-', '/')}</span>
-    <span class="b"><i style="width:${m.fuel / max * 100}%;background:var(--pri)"></i><i style="width:${m.maint / max * 100}%;background:var(--soon)"></i></span>
-    <span class="v">$${fmt(m.fuel + m.maint)}</span></div>`).join('');
   $('fuel-list').innerHTML = d.fuelList.length ? d.fuelList.map(f => `<div class="row">
     <div><b>${fdate(f.time)}</b>　${fmt(f.odo)} km<div class="muted">$${fmt(f.amount)}・${fmt(f.liters, 2)} L${f.full ? '' : '・未加滿'}${f.note ? '・' + esc(f.note) : ''}</div></div>
     <div style="text-align:right">${f.anomaly ? '<b class="lv-soon">異常</b><div class="muted">里程有誤或漏記？</div>' : `<b>${f.kmpl ? fmt(f.kmpl, 1) : '–'}</b><div class="muted">${f.dist ? fmt(f.dist) + ' km' : 'km/L'}</div>`}</div></div>`).join('') : '<div class="muted">還沒有紀錄</div>';
   $('maint-list').innerHTML = d.maintList.length ? d.maintList.map(m => `<div class="row">
     <div><b>${fdate(m.time)}</b>　${esc(m.items)}<div class="muted">${fmt(m.odo)} km${m.note ? '・' + esc(m.note) : ''}</div></div>
     <div>${m.amount ? '$' + fmt(m.amount) : ''}</div></div>`).join('') : '<div class="muted">還沒有紀錄</div>';
+  if ($('p-trend').classList.contains('on')) renderTrends();
 }
 
 function remainText(s) {
@@ -577,6 +653,214 @@ function undo(type) {
   if (!confirm('確定刪除「' + CUR + '」最後登記的一筆' + (type === 'fuel' ? '加油' : '保養') + '紀錄？')) return;
   api(type === 'fuel' ? 'undoLastFuel' : 'undoLastMaint', { vehicle: CUR }).then(d => { render(d); toast('已刪除'); })
     .catch(e => toast('❌ ' + e.message, 4000));
+}
+
+/* ---------- 趨勢 ---------- */
+let RANGE = +(localStorage.getItem('motoRange') || 6);
+$('t-range').addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  RANGE = +b.dataset.r; localStorage.setItem('motoRange', RANGE); renderTrends();
+});
+window.addEventListener('resize', () => { if ($('p-trend').classList.contains('on') && D) renderTrends(); });
+
+const WEEK = 7 * 864e5;
+const weekStart = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); };
+const monthStart = t => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), 1).getTime(); };
+const addMonths = (t, n) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth() + n, 1).getTime(); };
+const ym = t => { const d = new Date(t); return d.getFullYear() + '/' + String(d.getMonth() + 1).padStart(2, '0'); };
+
+/** 把相鄰兩個里程點之間的距離，依時間平均分配到各個區間（週／月） */
+function distribute(points, buckets, nextOf) {
+  const out = new Map(buckets.map(b => [b, 0]));
+  for (let i = 1; i < points.length; i++) {
+    const [t0, o0] = points[i - 1], [t1, o1] = points[i];
+    const dist = o1 - o0, span = t1 - t0;
+    if (dist <= 0 || span <= 0 || dist / (span / 864e5) > 600) continue;   // 一天 >600 km 視為資料錯誤
+    let t = t0;
+    while (t < t1) {
+      const b = buckets.length && out.has(nextOf.start(t)) ? nextOf.start(t) : null;
+      const end = Math.min(t1, nextOf.next(nextOf.start(t)));
+      if (b != null) out.set(b, out.get(b) + dist * (end - t) / span);
+      t = end;
+    }
+  }
+  return out;
+}
+
+function renderTrends() {
+  const d = D; if (!d) return;
+  document.querySelectorAll('#t-range .chip').forEach(b => b.classList.toggle('on', +b.dataset.r === RANGE));
+  const S = (d.series || []).slice().sort((a, b) => a[0] - b[0]);
+  const M = d.maintSeries || [];
+  const now = Date.now();
+  const first = S.length ? Math.min(S[0][0], ...M.map(m => m[0])) : now;
+  const from = RANGE ? Math.max(addMonths(monthStart(now), -RANGE + 1), monthStart(first)) : monthStart(first);
+
+  // 里程點（加油 + 保養），依時間排序、里程遞增
+  const pts = [...S.map(f => [f[0], f[1]]), ...M.filter(m => m[1] > 0).map(m => [m[0], m[1]])].sort((a, b) => a[0] - b[0]);
+  const odoPts = []; pts.forEach(p => { if (!odoPts.length || p[1] >= odoPts[odoPts.length - 1][1]) odoPts.push(p); });
+  const lastPt = odoPts.length ? odoPts[odoPts.length - 1][0] : now;
+
+  // 每週
+  const weeks = []; for (let w = weekStart(from); w <= weekStart(Math.min(now, lastPt)); w += WEEK) weeks.push(w);
+  const wk = distribute(odoPts, weeks, { start: weekStart, next: w => w + WEEK });
+  // 每月
+  const months = []; for (let m = from; m <= monthStart(now); m = addMonths(m, 1)) months.push(m);
+  const mk = distribute(odoPts, months, { start: monthStart, next: m => addMonths(m, 1) });
+  const mFuel = new Map(months.map(m => [m, 0])), mMaint = new Map(months.map(m => [m, 0]));
+  S.forEach(f => { const k = monthStart(f[0]); if (mFuel.has(k)) mFuel.set(k, mFuel.get(k) + f[2]); });
+  M.forEach(x => { const k = monthStart(x[0]); if (mMaint.has(k)) mMaint.set(k, mMaint.get(k) + x[2]); });
+
+  // 油耗（只取有效值），移動平均以「全部歷史」計算，避免區間開頭失真
+  const kAll = S.filter(f => f[4] > 0);
+  const ma = kAll.map((f, i) => { const w = kAll.slice(Math.max(0, i - 4), i + 1); return w.reduce((s, x) => s + x[4], 0) / w.length; });
+  const kIdx = kAll.map((f, i) => i).filter(i => kAll[i][0] >= from);
+  const kv = kIdx.map(i => kAll[i]);
+
+  // 區間摘要
+  const totalKm = [...mk.values()].reduce((a, b) => a + b, 0);
+  const fuelCost = [...mFuel.values()].reduce((a, b) => a + b, 0), maintCost = [...mMaint.values()].reduce((a, b) => a + b, 0);
+  const segL = kv.reduce((s, f) => s + f[3], 0), segKm = kv.reduce((s, f) => s + f[4] * f[3], 0), segAmt = kv.reduce((s, f) => s + f[2], 0);
+  const avgK = segL ? segKm / segL : null;
+  // 與前一個同長度區間比較油耗
+  let delta = '';
+  if (RANGE && avgK) {
+    const pFrom = addMonths(from, -RANGE);
+    const prev = kAll.filter(f => f[0] >= pFrom && f[0] < from);
+    const pl = prev.reduce((s, f) => s + f[3], 0);
+    if (pl) {
+      const pk = prev.reduce((s, f) => s + f[4] * f[3], 0) / pl, diff = avgK - pk;
+      delta = `<em class="${diff >= 0 ? 'lv-ok' : 'lv-over'}">${diff >= 0 ? '▲' : '▼'} ${fmt(Math.abs(diff), 1)}</em>`;
+    }
+  }
+  $('t-tiles').innerHTML = [
+    ['平均油耗 km/L', avgK ? fmt(avgK, 1) + delta : '–'],
+    ['總里程 km', totalKm ? fmt(totalKm) : '–'],
+    ['總花費（油＋保養）', '$' + fmt(fuelCost + maintCost)],
+    ['每公里油錢', segKm ? '$' + fmt(segAmt / segKm, 2) : '–'],
+  ].map(([l, v]) => `<div class="tile"><b>${v}</b><span>${l}${l.startsWith('平均') && delta ? '（比前一段）' : ''}</span></div>`).join('');
+
+  // 1. 油耗
+  chart('c-kmpl', {
+    n: kv.length, empty: '至少要兩次加滿的紀錄才有油耗',
+    xLabel: i => fdate(kv[i][0]),
+    series: [
+      { kind: 'dot', color: 'var(--s1)', values: kv.map(f => f[4]) },
+      { kind: 'line', color: 'var(--s2)', values: kIdx.map(i => ma[i]) },
+    ],
+    ref: avgK ? { value: avgK, label: '平均 ' + fmt(avgK, 1) } : null,
+    tip: i => `${fdateY(kv[i][0])}<br><b>${fmt(kv[i][4], 1)}</b> km/L<br>近 5 次平均 ${fmt(ma[kIdx[i]], 1)}`,
+  });
+  table('d-kmpl', ['日期', '里程', 'km/L', '近 5 次平均'], kv.map((f, i) => [fdateY(f[0]), fmt(f[1]), fmt(f[4], 1), fmt(ma[kIdx[i]], 1)]));
+
+  // 2. 每週里程
+  const wv = weeks.map(w => Math.round(wk.get(w)));
+  const wAvg = wv.length ? wv.reduce((a, b) => a + b, 0) / wv.length : 0;
+  chart('c-week', {
+    n: weeks.length, empty: '至少要兩筆紀錄才能算里程', zero: true,
+    xLabel: i => fdate(weeks[i]),
+    series: [{ kind: 'bar', color: 'var(--s1)', values: wv }],
+    ref: wAvg ? { value: wAvg, label: '平均 ' + fmt(wAvg) } : null,
+    tip: i => `${fdate(weeks[i])}–${fdate(weeks[i] + 6 * 864e5)}${weeks[i] === weekStart(now) ? '（本週）' : ''}<br><b>${fmt(wv[i])}</b> km`,
+  });
+  table('d-week', ['週（週一起）', '里程 km'], weeks.map((w, i) => [fdateY(w), fmt(wv[i])]).reverse());
+
+  // 3. 每月花費（堆疊）
+  const fv = months.map(m => Math.round(mFuel.get(m))), mv = months.map(m => Math.round(mMaint.get(m)));
+  chart('c-month', {
+    n: months.length, zero: true,
+    xLabel: i => ym(months[i]).slice(2),
+    series: [{ kind: 'bar', color: 'var(--s1)', values: fv, stack: true }, { kind: 'bar', color: 'var(--s2)', values: mv, stack: true }],
+    tip: i => `${ym(months[i])}${months[i] === monthStart(now) ? '（本月進行中）' : ''}<br>油錢 <b>$${fmt(fv[i])}</b><br>保養 <b>$${fmt(mv[i])}</b><br>合計 $${fmt(fv[i] + mv[i])}`,
+  });
+  table('d-month', ['月份', '油錢', '保養', '合計'], months.map((m, i) => [ym(m), fmt(fv[i]), fmt(mv[i]), fmt(fv[i] + mv[i])]).reverse());
+
+  // 4. 每公里油錢
+  // 以「每次加滿時的金額 ÷ 這段實際騎的里程」計算，進行中的月份不會因為先加油後騎車而偏高
+  const cAmt = new Map(months.map(m => [m, 0])), cKm = new Map(months.map(m => [m, 0]));
+  kAll.forEach(f => { const k = monthStart(f[0]); if (cAmt.has(k)) { cAmt.set(k, cAmt.get(k) + f[2]); cKm.set(k, cKm.get(k) + f[4] * f[3]); } });
+  const cv = months.map(m => cKm.get(m) > 20 ? cAmt.get(m) / cKm.get(m) : null);
+  chart('c-cpk', {
+    n: months.length, empty: '資料不足',
+    xLabel: i => ym(months[i]).slice(2), decimals: 2,
+    series: [{ kind: 'line', color: 'var(--s1)', values: cv, dots: true }],
+    tip: i => `${ym(months[i])}<br><b>${cv[i] == null ? '–' : '$' + fmt(cv[i], 2)}</b> /km<br>計算里程 ${fmt(cKm.get(months[i]))} km`,
+  });
+  table('d-cpk', ['月份', '里程 km', '油錢', '元/km'], months.map((m, i) => [ym(m), fmt(cKm.get(m)), fmt(cAmt.get(m)), cv[i] == null ? '–' : fmt(cv[i], 2)]).reverse());
+}
+
+function table(id, head, rows) {
+  $(id).innerHTML = rows.length ? `<table><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</table>` : '<div class="muted">沒有資料</div>';
+}
+
+function niceTicks(min, max, count = 4) {
+  if (min === max) { min -= 1; max += 1; }
+  const raw = (max - min) / count, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw);
+  const lo = Math.floor(min / step) * step, hi = Math.ceil(max / step) * step, ticks = [];
+  for (let v = lo; v <= hi + step / 1e6; v += step) ticks.push(+v.toFixed(6));
+  return { lo, hi, ticks, dec: step < 1 ? Math.min(2, Math.ceil(-Math.log10(step) - 1e-9)) : 0 };
+}
+
+/** 通用 SVG 圖表：柱狀（可堆疊）、折線、點；點擊／滑過顯示數值 */
+function chart(id, o) {
+  const el = $(id);
+  const vals = o.series.flatMap(s => s.values).filter(v => v != null && !isNaN(v));
+  if (!o.n || !vals.length || (o.zero && !vals.some(v => v > 0))) { el.innerHTML = `<div class="empty">${o.empty || '沒有資料'}</div>`; return; }
+  const W = el.clientWidth || 340, H = 190, L = 38, R = 10, T = 12, B = 22, pw = W - L - R, ph = H - T - B;
+  const stackSum = i => o.series.filter(s => s.stack).reduce((a, s) => a + (s.values[i] || 0), 0);
+  let maxV = Math.max(...vals, ...(o.series.some(s => s.stack) ? o.series[0].values.map((_, i) => stackSum(i)) : []));
+  let minV = o.zero ? 0 : Math.min(...vals);
+  if (o.ref) { maxV = Math.max(maxV, o.ref.value); minV = Math.min(minV, o.ref.value); }
+  if (!o.zero) { const pad = (maxV - minV) * 0.1 || 1; minV -= pad; maxV += pad; }
+  const { lo, hi, ticks, dec: tdec } = niceTicks(o.zero ? 0 : minV, maxV);
+  const band = pw / o.n, x = i => L + band * (i + .5), y = v => T + ph - (v - lo) / (hi - lo) * ph;
+  let g = '';
+  ticks.forEach(t => { g += `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" stroke="var(--grid)" stroke-width="1"/><text x="${L - 6}" y="${y(t) + 4}" text-anchor="end">${t >= 10000 ? fmt(t / 1000) + 'K' : fmt(t, tdec)}</text>`; });
+  const every = Math.max(1, Math.ceil(o.n / Math.max(2, Math.floor(pw / 56))));
+  for (let i = 0; i < o.n; i += every) g += `<text x="${x(i)}" y="${H - 5}" text-anchor="middle">${o.xLabel(i)}</text>`;
+
+  const bw = Math.max(1, Math.min(24, band - 2));
+  const base = new Array(o.n).fill(0);
+  const stacked = o.series.filter(s => s.kind === 'bar');
+  stacked.forEach((s, si) => {
+    s.values.forEach((v, i) => {
+      if (!v) return;
+      const y0 = y(base[i]), y1 = y(base[i] + v);
+      const topMost = !stacked.slice(si + 1).some(s2 => s2.values[i] > 0);
+      const gap = base[i] > 0 ? 2 : 0;                 // 堆疊段之間 2px 留白
+      const h = Math.max(0, y0 - y1 - gap), bx = x(i) - bw / 2, r = topMost ? Math.min(4, bw / 2, h) : 0;
+      g += `<path d="M${bx},${y1 + h}V${y1 + r}q0,-${r} ${r},-${r}h${bw - 2 * r}q${r},0 ${r},${r}V${y1 + h}Z" fill="${s.color}"/>`;
+      base[i] += v;
+    });
+  });
+  if (o.ref) g += `<line x1="${L}" x2="${W - R}" y1="${y(o.ref.value)}" y2="${y(o.ref.value)}" stroke="var(--sub)" stroke-width="1" opacity=".7"/><text x="${W - R}" y="${y(o.ref.value) - 5}" text-anchor="end" style="fill:var(--ink);stroke:var(--card);stroke-width:4px;paint-order:stroke;stroke-linejoin:round">${o.ref.label}</text>`;
+  o.series.forEach(s => {
+    if (s.kind === 'line') {
+      let dpath = '', pen = false;
+      s.values.forEach((v, i) => { if (v == null) { pen = false; return; } dpath += (pen ? 'L' : 'M') + x(i) + ',' + y(v); pen = true; });
+      g += `<path d="${dpath}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+      if (s.dots) s.values.forEach((v, i) => { if (v != null) g += `<circle cx="${x(i)}" cy="${y(v)}" r="4" fill="${s.color}" stroke="var(--card)" stroke-width="2"/>`; });
+    }
+    if (s.kind === 'dot') s.values.forEach((v, i) => { if (v != null) g += `<circle cx="${x(i)}" cy="${y(v)}" r="4" fill="${s.color}" stroke="var(--card)" stroke-width="2"/>`; });
+  });
+  g += `<line class="xh" y1="${T}" y2="${T + ph}" stroke="var(--sub)" stroke-width="1" style="display:none"/>`;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}">${g}<rect x="${L}" y="0" width="${pw}" height="${H}" fill="transparent"/></svg><div class="tip"></div>`;
+
+  const svg = el.querySelector('svg'), tip = el.querySelector('.tip'), xh = el.querySelector('.xh');
+  const show = ev => {
+    const r = svg.getBoundingClientRect();
+    const i = Math.max(0, Math.min(o.n - 1, Math.floor((ev.clientX - r.left - L) / band)));
+    xh.setAttribute('x1', x(i)); xh.setAttribute('x2', x(i)); xh.style.display = '';
+    tip.innerHTML = o.tip(i); tip.style.display = 'block';
+    const tw = tip.offsetWidth;
+    tip.style.left = Math.max(0, Math.min(W - tw, x(i) - tw / 2)) + 'px';
+    tip.style.top = '-6px'; tip.style.transform = 'translateY(-100%)';
+  };
+  const hide = () => { tip.style.display = 'none'; xh.style.display = 'none'; };
+  svg.addEventListener('pointermove', show);
+  svg.addEventListener('pointerdown', show);
+  svg.addEventListener('pointerleave', hide);
 }
 
 /* ---------- CSV 匯入 ---------- */
