@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>油耗本</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#2563eb">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root{--bg:#f4f5f7;--card:#fff;--ink:#1d1f23;--sub:#6b7280;--line:#e5e7eb;--pri:#2563eb;--ok:#16a34a;--soon:#d97706;--over:#dc2626}
+  @media (prefers-color-scheme:dark){:root{--bg:#111316;--card:#1b1e23;--ink:#e8eaed;--sub:#9aa0a6;--line:#2c3036;--pri:#60a5fa}}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;background:var(--bg);color:var(--ink);font-size:16px}
+  .wrap{max-width:520px;margin:0 auto;padding:calc(12px + env(safe-area-inset-top)) 12px 90px}
+  .banner{background:rgba(217,119,6,.12);color:var(--soon);border-radius:12px;padding:10px 12px;font-size:14px;margin-bottom:12px}
+  .card{background:var(--card);border-radius:16px;padding:14px;margin-bottom:12px;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+  h2{font-size:15px;margin:0 0 10px;color:var(--sub);font-weight:600}
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .stat b{display:block;font-size:22px;font-variant-numeric:tabular-nums}
+  .stat span{font-size:12px;color:var(--sub)}
+  label{display:block;font-size:13px;color:var(--sub);margin:10px 0 4px}
+  input,textarea{width:100%;font-size:22px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);font-variant-numeric:tabular-nums}
+  input[type=date],textarea,.small input{font-size:16px}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+  .chip{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:8px 14px;font-size:15px}
+  .chip.on{background:var(--pri);border-color:var(--pri);color:#fff}
+  .btn{width:100%;margin-top:14px;padding:15px;border:0;border-radius:14px;background:var(--pri);color:#fff;font-size:18px;font-weight:600}
+  .btn:disabled{opacity:.5}
+  .link{background:none;border:0;color:var(--pri);font-size:14px;padding:6px 0}
+  details summary{color:var(--sub);font-size:14px;margin-top:12px}
+  .row{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);gap:8px}
+  .row:last-child{border-bottom:0}
+  .muted{color:var(--sub);font-size:13px}
+  .bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:6px}
+  .bar i{display:block;height:100%}
+  .lv-ok{color:var(--ok)}.lv-soon{color:var(--soon)}.lv-over{color:var(--over)}.lv-unknown{color:var(--sub)}
+  .bg-ok{background:var(--ok)}.bg-soon{background:var(--soon)}.bg-over{background:var(--over)}
+  .alert{display:block;padding:10px 12px;border-radius:12px;margin-top:10px;font-size:14px;background:rgba(220,38,38,.1);color:var(--over)}
+  .alert.soon{background:rgba(217,119,6,.12);color:var(--soon)}
+  nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+  nav button{flex:1;border:0;background:none;padding:14px 0;font-size:15px;color:var(--sub)}
+  nav button.on{color:var(--pri);font-weight:700}
+  input::-webkit-outer-spin-button,input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+  .page{display:none}.page.on{display:block}
+  #toast{position:fixed;left:50%;bottom:80px;transform:translateX(-50%);background:#111;color:#fff;padding:12px 18px;border-radius:12px;font-size:15px;opacity:0;transition:.25s;pointer-events:none;max-width:90%;text-align:center}
+  #toast.show{opacity:.95}
+  .mbar{display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0}
+  .mbar .t{width:56px;color:var(--sub)}
+  .mbar .b{flex:1;height:14px;background:var(--line);border-radius:4px;overflow:hidden;display:flex}
+  .mbar .v{width:70px;text-align:right;font-variant-numeric:tabular-nums}
+  .loading{text-align:center;color:var(--sub);padding:40px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="loading" class="loading">載入中…</div>
+
+  <!-- 首次設定 -->
+  <section id="p-setup" class="page">
+    <div class="card">
+      <h2>🔑 連線設定（只要做一次）</h2>
+      <p class="muted">在 Apps Script 部署後複製「網頁應用程式網址」，再執行 getToken 取得密鑰。兩個都只存在這支手機上。</p>
+      <label>API 網址（…/exec 結尾）</label>
+      <input id="c-url" type="url" placeholder="https://script.google.com/macros/s/…/exec" style="font-size:15px">
+      <label>密鑰</label>
+      <input id="c-token" type="text" autocomplete="off" style="font-size:15px">
+      <button class="btn" id="c-submit" onclick="saveConfig()">連線</button>
+    </div>
+  </section>
+
+  <div id="pending" class="banner" style="display:none"></div>
+
+  <!-- 加油 -->
+  <section id="p-fuel" class="page">
+    <div class="card">
+      <div class="stats">
+        <div class="stat"><b id="s-avg">–</b><span>平均 km/L</span></div>
+        <div class="stat"><b id="s-last">–</b><span>上次 km/L</span></div>
+        <div class="stat"><b id="s-month">–</b><span>本月油錢</span></div>
+      </div>
+      <div id="alerts"></div>
+    </div>
+
+    <div class="card">
+      <h2>⛽ 記一筆加油 <span class="muted" id="price-info" style="float:right;font-weight:400"></span></h2>
+      <label>里程表 (km)</label>
+      <input id="f-odo" type="number" inputmode="numeric" enterkeyhint="next">
+      <div class="muted" id="odo-hint"></div>
+      <label>金額 (元)</label>
+      <input id="f-amount" type="number" inputmode="numeric" enterkeyhint="done">
+      <div class="chips" id="quick"></div>
+      <details>
+        <summary>其他（選填）</summary>
+        <div class="small">
+          <label>公升數（不填就用油價自動算）</label>
+          <input id="f-liters" type="number" inputmode="decimal" step="0.01">
+          <label><input id="f-notfull" type="checkbox" style="width:auto"> 這次沒有加到跳停</label>
+          <label>備註</label>
+          <input id="f-note" type="text">
+        </div>
+      </details>
+      <button class="btn" id="f-submit" onclick="submitFuel()">記錄</button>
+    </div>
+  </section>
+
+  <!-- 保養 -->
+  <section id="p-maint" class="page">
+    <div class="card">
+      <h2>🔧 保養狀態 <span class="muted" style="float:right;font-weight:400" id="m-odo"></span></h2>
+      <div id="m-status"></div>
+    </div>
+    <div class="card">
+      <h2>記一筆保養</h2>
+      <div class="chips" id="m-items"></div>
+      <label>里程 (km)</label>
+      <input id="m-odo-in" type="number" inputmode="numeric">
+      <label>日期</label>
+      <input id="m-date" type="date">
+      <div class="small">
+        <label>金額（選填）</label>
+        <input id="m-amount" type="number" inputmode="numeric">
+        <label>備註（選填，例如店家、機油品牌）</label>
+        <input id="m-note" type="text">
+      </div>
+      <button class="btn" id="m-submit" onclick="submitMaint()">記錄保養</button>
+      <p class="muted">第一次使用：把「上一次」各項保養的里程與日期補登進來，提醒才會準。</p>
+    </div>
+  </section>
+
+  <!-- 紀錄 -->
+  <section id="p-log" class="page">
+    <div class="card">
+      <h2>📊 近 6 個月花費 <span class="muted" style="float:right;font-weight:400"><span style="color:var(--pri)">■</span> 油錢 <span style="color:var(--soon)">■</span> 保養</span></h2>
+      <div id="months"></div>
+      <div class="stats" style="margin-top:12px">
+        <div class="stat"><b id="s-recent">–</b><span>近 5 次 km/L</span></div>
+        <div class="stat"><b id="s-cpk">–</b><span>每公里油錢</span></div>
+        <div class="stat"><b id="s-kpd">–</b><span>每天約騎 km</span></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>加油紀錄 <button class="link" style="float:right" onclick="undo('fuel')">刪除最新一筆</button></h2>
+      <div id="fuel-list"></div>
+    </div>
+    <div class="card">
+      <h2>保養紀錄 <button class="link" style="float:right" onclick="undo('maint')">刪除最新一筆</button></h2>
+      <div id="maint-list"></div>
+    </div>
+    <p class="muted" style="text-align:center">資料都在你的 Google 試算表裡，要改錯字直接去試算表改。<br><button class="link" onclick="resetConfig()">重新設定連線</button></p>
+  </section>
+</div>
+
+<nav>
+  <button data-p="fuel" class="on" onclick="go('fuel')">⛽ 加油</button>
+  <button data-p="maint" onclick="go('maint')">🔧 保養</button>
+  <button data-p="log" onclick="go('log')">📊 紀錄</button>
+</nav>
+<div id="toast"></div>
+
+<script>
+let D = null;
+const $ = id => document.getElementById(id);
+const fmt = (n, d = 0) => (n == null || isNaN(n)) ? '–' : Number(n).toLocaleString('zh-TW', { maximumFractionDigits: d, minimumFractionDigits: d });
+const fdate = t => { const d = new Date(t); return (d.getMonth() + 1) + '/' + d.getDate(); };
+const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+
+function toast(msg, ms = 2500) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms); }
+
+function go(p) {
+  document.querySelectorAll('.page').forEach(e => e.classList.toggle('on', e.id === 'p-' + p));
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.p === p));
+  window.scrollTo(0, 0);
+}
+
+/* ---------- 連線設定 & API ---------- */
+let CFG = JSON.parse(localStorage.getItem('motoCfg') || 'null');
+const getQueue = () => JSON.parse(localStorage.getItem('motoQueue') || '[]');
+const setQueue = q => { localStorage.setItem('motoQueue', JSON.stringify(q)); showPending(); };
+
+async function api(action, data, cfg = CFG) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 25000);
+  let r;
+  try {
+    r = await fetch(cfg.url, { method: 'POST', body: JSON.stringify({ token: cfg.token, action, data }), signal: ctl.signal });
+  } catch (e) { const err = new Error('網路連不上'); err.offline = true; throw err; }
+  finally { clearTimeout(timer); }
+  let j;
+  try { j = await r.json(); } catch (e) { throw new Error('API 回應異常，請確認網址與部署的存取權是「所有人」'); }
+  if (!j.ok) throw new Error(j.error);
+  return j.data;
+}
+
+function saveConfig() {
+  const cfg = { url: $('c-url').value.trim(), token: $('c-token').value.trim() };
+  if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(cfg.url)) return toast('網址應該是 https://script.google.com/…/exec');
+  if (!cfg.token) return toast('請貼上密鑰');
+  const btn = $('c-submit'); btn.disabled = true; btn.textContent = '連線中…';
+  api('dashboard', null, cfg).then(d => {
+    CFG = cfg; localStorage.setItem('motoCfg', JSON.stringify(cfg));
+    ready(d); toast('✅ 連線成功');
+  }).catch(e => toast('❌ ' + e.message, 4000))
+    .finally(() => { btn.disabled = false; btn.textContent = '連線'; });
+}
+
+function resetConfig() {
+  if (!confirm('要重新輸入 API 網址和密鑰嗎？')) return;
+  $('c-url').value = CFG ? CFG.url : ''; $('c-token').value = '';
+  document.querySelector('nav').style.display = 'none';
+  go('setup');
+}
+
+function showPending() {
+  const n = getQueue().length;
+  $('pending').style.display = n ? 'block' : 'none';
+  $('pending').textContent = '📶 有 ' + n + ' 筆加油紀錄暫存在手機，有網路時會自動上傳';
+}
+
+let flushing = false;
+async function flushQueue() {
+  if (flushing || !CFG) return;
+  flushing = true;
+  try {
+    let q = getQueue(), d = null, sent = 0;
+    while (q.length) {
+      try { d = await api('addFuel', q[0]); sent++; }
+      catch (e) { if (e.offline) break; toast('❌ 暫存資料上傳失敗：' + e.message, 4000); }
+      q.shift(); setQueue(q);
+    }
+    if (d) { render(d); toast('✅ 已上傳 ' + sent + ' 筆暫存紀錄'); }
+  } finally { flushing = false; }
+}
+window.addEventListener('online', flushQueue);
+
+function ready(d) {
+  render(d);
+  $('loading').style.display = 'none';
+  document.querySelector('nav').style.display = 'flex';
+  go('fuel'); focusOdo();
+}
+
+function load() {
+  showPending();
+  if (!CFG) { $('loading').style.display = 'none'; document.querySelector('nav').style.display = 'none'; go('setup'); return; }
+  const cached = localStorage.getItem('motoDash');
+  if (cached) ready(JSON.parse(cached));   // 先顯示上次的資料，打開秒開
+  api('dashboard').then(d => { if (!cached) ready(d); else render(d); flushQueue(); })
+    .catch(e => {
+      if (!cached) $('loading').textContent = '載入失敗：' + e.message;
+      else if (!e.offline) toast('❌ ' + e.message, 4000);
+    });
+}
+
+function focusOdo() { const o = $('f-odo'); o.focus(); o.select(); }
+
+function render(d) {
+  D = d;
+  localStorage.setItem('motoDash', JSON.stringify(d));
+  // 統計
+  $('s-avg').textContent = fmt(d.avgKmpl, 1);
+  $('s-last').textContent = fmt(d.lastKmpl, 1);
+  $('s-month').textContent = '$' + fmt(d.thisMonth ? d.thisMonth.fuel : 0);
+  $('s-recent').textContent = fmt(d.recentKmpl, 1);
+  $('s-cpk').textContent = d.costPerKm ? '$' + fmt(d.costPerKm, 2) : '–';
+  $('s-kpd').textContent = d.kmPerDay ? fmt(d.kmPerDay, 0) : '–';
+  $('price-info').textContent = d.price.price ? d.fuelType + ' 無鉛 $' + d.price.price + '（' + d.price.source + '）' : '⚠ 抓不到油價';
+
+  // 加油表單預填
+  if (!$('f-odo').value || $('f-odo').dataset.auto === '1') { $('f-odo').value = d.estOdo || ''; $('f-odo').dataset.auto = '1'; }
+  $('odo-hint').textContent = d.curOdo ? ('上次 ' + fmt(d.curOdo) + ' km' + (d.lastFuelTime ? '，' + Math.round((Date.now() - d.lastFuelTime) / 864e5) + ' 天前' : '') + (d.estOdo > d.curOdo ? '　（已預估目前里程，改最後幾位就好）' : '')) : '第一次使用：輸入目前里程表數字';
+  $('quick').innerHTML = d.quick.map(v => `<button class="chip" onclick="pickAmount(${v})">$${v}</button>`).join('');
+
+  // 保養提醒
+  const warn = d.maintStatus.filter(s => s.level === 'over' || s.level === 'soon');
+  $('alerts').innerHTML = warn.map(s => `<span class="alert ${s.level}" onclick="go('maint')">${s.level === 'over' ? '⚠ 該' : '⏰ 快要'}換${s.name}了　${remainText(s)}</span>`).join('');
+
+  // 保養頁
+  $('m-odo').textContent = '目前約 ' + fmt(d.estOdo) + ' km';
+  $('m-status').innerHTML = d.maintStatus.map(s => {
+    const pct = Math.max(s.pctKm || 0, s.pctTime || 0);
+    return `<div class="row" style="display:block">
+      <div style="display:flex;justify-content:space-between"><b>${s.name}</b><span class="lv-${s.level}">${s.level === 'unknown' ? '尚未登記' : remainText(s)}</span></div>
+      <div class="muted">${[s.km ? '每 ' + fmt(s.km) + ' km' : '', s.months ? s.months + ' 個月' : ''].filter(Boolean).join(' / ')}${s.lastOdo != null && s.level !== 'unknown' ? '　上次 ' + fmt(s.lastOdo) + ' km・' + fdate(s.lastTime) : ''}${s.note ? '　' + s.note : ''}</div>
+      ${s.level !== 'unknown' ? `<div class="bar"><i class="bg-${s.level}" style="width:${Math.round(pct * 100)}%"></i></div>` : ''}
+    </div>`;
+  }).join('');
+  const sel = new Set([...document.querySelectorAll('#m-items .chip.on')].map(b => b.dataset.n));
+  $('m-items').innerHTML = d.itemNames.map(n => `<button class="chip${sel.has(n) ? ' on' : ''}" data-n="${n}" onclick="this.classList.toggle('on')">${n}</button>`).join('');
+  if (!$('m-odo-in').value) $('m-odo-in').value = d.estOdo || '';
+  if (!$('m-date').value) $('m-date').value = today();
+
+  // 紀錄頁
+  const max = Math.max(1, ...d.months.map(m => m.fuel + m.maint));
+  $('months').innerHTML = d.months.map(m => `<div class="mbar"><span class="t">${m.month.slice(2).replace('-', '/')}</span>
+    <span class="b"><i style="width:${m.fuel / max * 100}%;background:var(--pri)"></i><i style="width:${m.maint / max * 100}%;background:var(--soon)"></i></span>
+    <span class="v">$${fmt(m.fuel + m.maint)}</span></div>`).join('');
+  $('fuel-list').innerHTML = d.fuelList.length ? d.fuelList.map(f => `<div class="row">
+    <div><b>${fdate(f.time)}</b>　${fmt(f.odo)} km<div class="muted">$${fmt(f.amount)}・${fmt(f.liters, 2)} L${f.full ? '' : '・未加滿'}${f.note ? '・' + f.note : ''}</div></div>
+    <div style="text-align:right"><b>${f.kmpl ? fmt(f.kmpl, 1) : '–'}</b><div class="muted">${f.dist ? fmt(f.dist) + ' km' : 'km/L'}</div></div></div>`).join('') : '<div class="muted">還沒有紀錄</div>';
+  $('maint-list').innerHTML = d.maintList.length ? d.maintList.map(m => `<div class="row">
+    <div><b>${fdate(m.time)}</b>　${m.items}<div class="muted">${fmt(m.odo)} km${m.note ? '・' + m.note : ''}</div></div>
+    <div>${m.amount ? '$' + fmt(m.amount) : ''}</div></div>`).join('') : '<div class="muted">還沒有紀錄</div>';
+}
+
+function remainText(s) {
+  const parts = [];
+  if (s.remainKm != null) parts.push(s.remainKm > 0 ? '剩 ' + fmt(s.remainKm) + ' km' : '超過 ' + fmt(-s.remainKm) + ' km');
+  if (s.remainDays != null) parts.push(s.remainDays > 0 ? '剩 ' + s.remainDays + ' 天' : '超過 ' + (-s.remainDays) + ' 天');
+  return parts.join('・');
+}
+
+function pickAmount(v) {
+  $('f-amount').value = v;
+  document.querySelectorAll('#quick .chip').forEach(b => b.classList.toggle('on', b.textContent === '$' + v));
+}
+
+$('f-odo').addEventListener('input', e => { e.target.dataset.auto = '0'; });
+$('f-odo').addEventListener('focus', e => e.target.select());
+$('f-odo').addEventListener('keydown', e => { if (e.key === 'Enter') $('f-amount').focus(); });
+$('f-amount').addEventListener('keydown', e => { if (e.key === 'Enter') submitFuel(); });
+
+function submitFuel(force) {
+  const data = {
+    odo: $('f-odo').value, amount: $('f-amount').value, liters: $('f-liters').value,
+    full: !$('f-notfull').checked, note: $('f-note').value, force: !!force,
+  };
+  const btn = $('f-submit'); btn.disabled = true; btn.textContent = '記錄中…';
+  api('addFuel', data).then(d => {
+    const last = d.fuelList[0];
+    ['f-amount', 'f-liters', 'f-note'].forEach(id => $(id).value = '');
+    $('f-notfull').checked = false;
+    $('f-odo').dataset.auto = '1'; $('f-odo').value = '';
+    render(d);
+    toast(last && last.kmpl ? `✅ 已記錄　這次 ${fmt(last.kmpl, 1)} km/L（${fmt(last.dist)} km）` : '✅ 已記錄');
+  }).catch(e => {
+    if (e.offline) {
+      const q = getQueue(); q.push(Object.assign({}, data, { time: Date.now(), force: true })); setQueue(q);
+      ['f-amount', 'f-liters', 'f-note'].forEach(id => $(id).value = '');
+      $('f-notfull').checked = false;
+      return toast('📶 沒有網路，已先存在手機');
+    }
+    if (/確定要記嗎/.test(e.message) && confirm(e.message)) return submitFuel(true);
+    toast('❌ ' + e.message, 4000);
+  }).finally(() => { btn.disabled = false; btn.textContent = '記錄'; });
+}
+
+function submitMaint() {
+  const items = [...document.querySelectorAll('#m-items .chip.on')].map(b => b.dataset.n);
+  const data = { items, odo: $('m-odo-in').value, date: $('m-date').value, amount: $('m-amount').value, note: $('m-note').value };
+  const btn = $('m-submit'); btn.disabled = true; btn.textContent = '記錄中…';
+  api('addMaint', data).then(d => {
+    ['m-amount', 'm-note', 'm-odo-in', 'm-date'].forEach(id => $(id).value = '');
+    document.querySelectorAll('#m-items .chip.on').forEach(b => b.classList.remove('on'));
+    render(d);
+    toast('✅ 已記錄：' + items.join('、'));
+  }).catch(e => toast('❌ ' + e.message, 4000))
+    .finally(() => { btn.disabled = false; btn.textContent = '記錄保養'; });
+}
+
+function undo(type) {
+  const list = type === 'fuel' ? D.fuelList : D.maintList;
+  if (!list.length) return;
+  if (!confirm('確定刪除試算表中「最後一列」的' + (type === 'fuel' ? '加油' : '保養') + '紀錄？')) return;
+  api(type === 'fuel' ? 'undoLastFuel' : 'undoLastMaint').then(d => { render(d); toast('已刪除'); })
+    .catch(e => toast('❌ ' + e.message, 4000));
+}
+
+load();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
