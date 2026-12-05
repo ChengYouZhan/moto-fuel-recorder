@@ -21,12 +21,16 @@
   .stat b{display:block;font-size:22px;font-variant-numeric:tabular-nums}
   .stat span{font-size:12px;color:var(--sub)}
   label{display:block;font-size:13px;color:var(--sub);margin:10px 0 4px}
-  input,textarea{width:100%;font-size:22px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);font-variant-numeric:tabular-nums}
-  input[type=date],textarea,.small input{font-size:16px}
+  input,textarea,select{width:100%;font-size:22px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);font-variant-numeric:tabular-nums}
+  input[type=date],textarea,select,.small input{font-size:16px}
   .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
   .chip{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:8px 14px;font-size:15px}
   .chip.on{background:var(--pri);border-color:var(--pri);color:#fff}
+  #carbar{margin:0 0 12px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  #carbar .chip{white-space:nowrap;background:var(--card)}
+  #carbar .chip.on{background:var(--pri)}
   .btn{width:100%;margin-top:14px;padding:15px;border:0;border-radius:14px;background:var(--pri);color:#fff;font-size:18px;font-weight:600}
+  .btn.ghost{background:var(--bg);color:var(--ink);border:1px solid var(--line)}
   .btn:disabled{opacity:.5}
   .link{background:none;border:0;color:var(--pri);font-size:14px;padding:6px 0}
   details summary{color:var(--sub);font-size:14px;margin-top:12px}
@@ -44,7 +48,7 @@
   nav button.on{color:var(--pri);font-weight:700}
   input::-webkit-outer-spin-button,input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
   .page{display:none}.page.on{display:block}
-  #toast{position:fixed;left:50%;bottom:80px;transform:translateX(-50%);background:#111;color:#fff;padding:12px 18px;border-radius:12px;font-size:15px;opacity:0;transition:.25s;pointer-events:none;max-width:90%;text-align:center}
+  #toast{position:fixed;left:50%;bottom:80px;transform:translateX(-50%);background:#111;color:#fff;padding:12px 18px;border-radius:12px;font-size:15px;opacity:0;transition:.25s;pointer-events:none;max-width:90%;text-align:center;z-index:20}
   #toast.show{opacity:.95}
   .mbar{display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0}
   .mbar .t{width:56px;color:var(--sub)}
@@ -52,10 +56,18 @@
   .mbar .v{width:70px;text-align:right;font-variant-numeric:tabular-nums}
   .modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:10;padding:16px}
   .modal.on{display:flex}
-  .modal .card{max-width:360px;width:100%;text-align:center}
+  .modal .card{max-width:360px;width:100%}
   #qr{background:#fff;padding:12px;border-radius:12px;display:inline-block;margin:8px 0}
   #qr img,#qr svg{display:block;width:240px;height:240px}
   .loading{text-align:center;color:var(--sub);padding:40px 0}
+  .map{display:grid;grid-template-columns:90px 1fr;gap:6px 10px;align-items:center;margin-top:8px}
+  .map span{font-size:14px}
+  .map select{padding:8px;font-size:14px}
+  .tbl{width:100%;overflow-x:auto;margin-top:10px}
+  .tbl table{border-collapse:collapse;font-size:13px;width:100%;white-space:nowrap}
+  .tbl th,.tbl td{border-bottom:1px solid var(--line);padding:6px 6px;text-align:left}
+  .tbl th{color:var(--sub);font-weight:600}
+  .bad{color:var(--over)}
 </style>
 </head>
 <body>
@@ -82,6 +94,7 @@
     </div>
   </section>
 
+  <div id="carbar" class="chips" style="display:none"></div>
   <div id="pending" class="banner" style="display:none"></div>
 
   <!-- 加油 -->
@@ -92,6 +105,7 @@
         <div class="stat"><b id="s-last">–</b><span>上次 km/L</span></div>
         <div class="stat"><b id="s-month">–</b><span>本月油錢</span></div>
       </div>
+      <div class="muted" id="kmpl-hint" style="margin-top:8px"></div>
       <div id="alerts"></div>
     </div>
 
@@ -160,18 +174,43 @@
       <h2>保養紀錄 <button class="link" style="float:right" onclick="undo('maint')">刪除最新一筆</button></h2>
       <div id="maint-list"></div>
     </div>
-    <p class="muted" style="text-align:center">資料都在你的 Google 試算表裡，要改錯字直接去試算表改。<br><button class="link" onclick="showShare()">📱 加到其他裝置</button>　<button class="link" onclick="resetConfig()">重新設定連線</button></p>
+    <button class="btn ghost" onclick="openImport()">📥 匯入 CSV</button>
+    <p class="muted" style="text-align:center">資料都在你的 Google 試算表裡，要改錯字直接去試算表改。<br>
+      <button class="link" onclick="showShare()">📱 加到其他裝置</button>　<button class="link" onclick="resetConfig()">重新設定連線</button></p>
+  </section>
+
+  <!-- CSV 匯入 -->
+  <section id="p-import" class="page">
+    <button class="link" onclick="go('log')">← 返回</button>
+    <div class="card">
+      <h2>📥 匯入 CSV 到「<span id="i-car"></span>」</h2>
+      <div class="chips" id="i-type">
+        <button class="chip on" data-t="fuel">加油紀錄</button>
+        <button class="chip" data-t="maint">保養紀錄</button>
+      </div>
+      <label>選擇 CSV 檔（Excel 另存 CSV、其他 App 匯出的都可以）</label>
+      <input id="i-file" type="file" accept=".csv,.txt,text/csv,text/plain" style="font-size:15px">
+      <p class="muted" id="i-help"></p>
+    </div>
+    <div class="card" id="i-mapcard" style="display:none">
+      <h2>欄位對應 <span class="muted" style="font-weight:400">（已自動判斷，不對再改）</span></h2>
+      <div class="map" id="i-map"></div>
+      <div class="tbl" id="i-preview"></div>
+      <p class="muted" id="i-summary"></p>
+      <button class="btn" id="i-submit" onclick="doImport()">匯入</button>
+    </div>
   </section>
 </div>
 
-<nav>
+<nav style="display:none">
   <button data-p="fuel" class="on" onclick="go('fuel')">⛽ 加油</button>
   <button data-p="maint" onclick="go('maint')">🔧 保養</button>
   <button data-p="log" onclick="go('log')">📊 紀錄</button>
 </nav>
 <div id="toast"></div>
+
 <div class="modal" id="share" onclick="if(event.target===this)this.classList.remove('on')">
-  <div class="card">
+  <div class="card" style="text-align:center">
     <h2>📱 加到其他裝置</h2>
     <p class="muted" style="margin:0">用新裝置的相機掃描，或把連結傳過去點開，就會自動完成設定。</p>
     <div id="qr"></div>
@@ -180,15 +219,33 @@
     <button class="link" onclick="$('share').classList.remove('on')">關閉</button>
   </div>
 </div>
+
+<div class="modal" id="carmodal" onclick="if(event.target===this)this.classList.remove('on')">
+  <div class="card">
+    <h2>🛵 新增車輛</h2>
+    <label>名稱（例如車型或車牌）</label>
+    <input id="v-name" type="text" maxlength="30" style="font-size:18px">
+    <label>油種</label>
+    <div class="chips" id="v-fuel">
+      <button class="chip on" data-f="92">92</button><button class="chip" data-f="95">95</button>
+      <button class="chip" data-f="98">98</button><button class="chip" data-f="柴油">柴油</button>
+    </div>
+    <button class="btn" id="v-submit" onclick="submitCar()">新增</button>
+    <p class="muted">改名或刪除車輛請到試算表的「車輛」工作表。不同車的保養週期，可在「保養項目」的「車輛」欄指定。</p>
+    <button class="link" onclick="$('carmodal').classList.remove('on')">取消</button>
+  </div>
+</div>
+
 <script src="qrcode.js"></script>
 <script src="config.js"></script>
 <script src="https://accounts.google.com/gsi/client" async></script>
-
 <script>
 let D = null;
 const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n, d = 0) => (n == null || isNaN(n)) ? '–' : Number(n).toLocaleString('zh-TW', { maximumFractionDigits: d, minimumFractionDigits: d });
 const fdate = t => { const d = new Date(t); return (d.getMonth() + 1) + '/' + d.getDate(); };
+const fdateY = t => { const d = new Date(t); return d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate(); };
 const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 
 function toast(msg, ms = 2500) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms); }
@@ -196,17 +253,20 @@ function toast(msg, ms = 2500) { const t = $('toast'); t.textContent = msg; t.cl
 function go(p) {
   document.querySelectorAll('.page').forEach(e => e.classList.toggle('on', e.id === 'p-' + p));
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.p === p));
+  $('carbar').style.display = (p === 'setup' || p === 'import') ? 'none' : 'flex';
   window.scrollTo(0, 0);
 }
 
 /* ---------- 連線設定 & API ---------- */
 let CFG = JSON.parse(localStorage.getItem('motoCfg') || 'null');
+let CUR = localStorage.getItem('motoCar') || '';
+const dashKey = () => 'motoDash:' + CUR;
 const getQueue = () => JSON.parse(localStorage.getItem('motoQueue') || '[]');
 const setQueue = q => { localStorage.setItem('motoQueue', JSON.stringify(q)); showPending(); };
 
 async function api(action, data, cfg = CFG) {
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 25000);
+  const timer = setTimeout(() => ctl.abort(), 30000);
   let r;
   try {
     r = await fetch(cfg.url, { method: 'POST', body: JSON.stringify({ token: cfg.token, action, data }), signal: ctl.signal });
@@ -226,7 +286,7 @@ function saveConfig() {
   if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(cfg.url)) return toast('網址應該是 https://script.google.com/…/exec');
   if (!cfg.token) return toast('請貼上密鑰');
   const btn = $('c-submit'); btn.disabled = true; btn.textContent = '連線中…';
-  api('dashboard', null, cfg).then(d => {
+  api('dashboard', { vehicle: CUR }, cfg).then(d => {
     CFG = cfg; localStorage.setItem('motoCfg', JSON.stringify(cfg));
     ready(d); toast('✅ 連線成功');
   }).catch(e => toast('❌ ' + e.message, 4000))
@@ -245,6 +305,7 @@ function initGoogle(tries = 0) {
     return setTimeout(() => initGoogle(tries + 1), 200);
   }
   google.accounts.id.initialize({ client_id: MC.googleClientId, callback: onGoogleLogin, auto_select: true, use_fedcm_for_prompt: true });
+  $('g-btn').innerHTML = '';
   google.accounts.id.renderButton($('g-btn'), { theme: 'filled_blue', size: 'large', shape: 'pill', text: 'signin_with', locale: 'zh-TW' });
   google.accounts.id.prompt();
 }
@@ -253,7 +314,7 @@ function onGoogleLogin(resp) {
   $('g-btn').style.opacity = .4;
   const cfg = { url: MC.apiUrl, token: '' };
   api('login', { idToken: resp.credential }, cfg)
-    .then(r => { cfg.token = r.token; return api('dashboard', null, cfg); })
+    .then(r => { cfg.token = r.token; return api('dashboard', { vehicle: CUR }, cfg); })
     .then(d => {
       CFG = cfg; localStorage.setItem('motoCfg', JSON.stringify(cfg));
       ready(d); toast('✅ 登入成功');
@@ -270,9 +331,10 @@ function showSetup() {
 }
 
 function resetConfig() {
-  if (!confirm('要重新輸入 API 網址和密鑰嗎？')) return;
+  if (!confirm('要登出並重新設定連線嗎？')) return;
   $('c-url').value = CFG ? CFG.url : ''; $('c-token').value = '';
-  localStorage.removeItem('motoCfg'); localStorage.removeItem('motoDash'); CFG = null;
+  localStorage.removeItem('motoCfg'); CFG = null;
+  Object.keys(localStorage).filter(k => k.startsWith('motoDash')).forEach(k => localStorage.removeItem(k));
   showSetup();
 }
 
@@ -296,7 +358,6 @@ function copyShare() {
     .catch(() => prompt('複製這個連結：', link));
 }
 
-/** 網址帶 #setup=… 時自動寫入設定，並把網址清乾淨 */
 function readSetupHash() {
   const m = location.hash.match(/setup=([\w-]+)/);
   if (!m) return;
@@ -306,12 +367,12 @@ function readSetupHash() {
     if (j.u && j.t) {
       CFG = { url: j.u, token: j.t };
       localStorage.setItem('motoCfg', JSON.stringify(CFG));
-      localStorage.removeItem('motoDash');
       setTimeout(() => toast('✅ 已自動完成設定'), 300);
     }
   } catch (e) { toast('❌ 設定連結格式錯誤'); }
 }
 
+/* ---------- 離線暫存 ---------- */
 function showPending() {
   const n = getQueue().length;
   $('pending').style.display = n ? 'block' : 'none';
@@ -320,20 +381,21 @@ function showPending() {
 
 let flushing = false;
 async function flushQueue() {
-  if (flushing || !CFG) return;
+  if (flushing || !CFG || !getQueue().length) return;
   flushing = true;
   try {
-    let q = getQueue(), d = null, sent = 0;
+    let q = getQueue(), sent = 0;
     while (q.length) {
-      try { d = await api('addFuel', q[0]); sent++; }
+      try { await api('addFuel', q[0]); sent++; }
       catch (e) { if (e.offline) break; toast('❌ 暫存資料上傳失敗：' + e.message, 4000); }
       q.shift(); setQueue(q);
     }
-    if (d) { render(d); toast('✅ 已上傳 ' + sent + ' 筆暫存紀錄'); }
+    if (sent) { await refresh(); toast('✅ 已上傳 ' + sent + ' 筆暫存紀錄'); }
   } finally { flushing = false; }
 }
 window.addEventListener('online', flushQueue);
 
+/* ---------- 載入 / 切換車輛 ---------- */
 function ready(d) {
   render(d);
   $('loading').style.display = 'none';
@@ -341,67 +403,115 @@ function ready(d) {
   go('fuel'); focusOdo();
 }
 
+function refresh() {
+  return api('dashboard', { vehicle: CUR }).then(render);
+}
+
 function load() {
   readSetupHash();
   showPending();
   if (!CFG) return showSetup();
-  const cached = localStorage.getItem('motoDash');
+  const cached = localStorage.getItem(dashKey());
   if (cached) ready(JSON.parse(cached));   // 先顯示上次的資料，打開秒開
-  api('dashboard').then(d => { if (!cached) ready(d); else render(d); flushQueue(); })
+  api('dashboard', { vehicle: CUR }).then(d => { if (!cached) ready(d); else render(d); flushQueue(); })
     .catch(e => {
       if (!cached) $('loading').textContent = '載入失敗：' + e.message;
       else if (!e.offline) toast('❌ ' + e.message, 4000);
     });
 }
 
+function resetForms() {
+  ['f-odo', 'f-amount', 'f-liters', 'f-note', 'm-odo-in', 'm-amount', 'm-note'].forEach(id => $(id).value = '');
+  $('f-odo').dataset.auto = '1';
+  $('f-notfull').checked = false;
+  document.querySelectorAll('#m-items .chip.on').forEach(b => b.classList.remove('on'));
+}
+
+function switchCar(name) {
+  if (name === CUR) return;
+  CUR = name; localStorage.setItem('motoCar', name);
+  resetForms();
+  const c = localStorage.getItem(dashKey());
+  if (c) render(JSON.parse(c));
+  else document.querySelectorAll('#carbar .chip').forEach(b => b.classList.toggle('on', b.dataset.car === name));
+  refresh().catch(e => toast('❌ ' + e.message, 4000));
+}
+
+$('carbar').addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  if (b.dataset.add) { $('v-name').value = ''; $('carmodal').classList.add('on'); setTimeout(() => $('v-name').focus(), 50); }
+  else switchCar(b.dataset.car);
+});
+$('v-fuel').addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  document.querySelectorAll('#v-fuel .chip').forEach(x => x.classList.toggle('on', x === b));
+});
+
+function submitCar() {
+  const name = $('v-name').value.trim();
+  const fuel = (document.querySelector('#v-fuel .chip.on') || {}).dataset.f || '92';
+  if (!name) return toast('請輸入名稱');
+  const btn = $('v-submit'); btn.disabled = true;
+  api('addVehicle', { name, fuel }).then(d => {
+    $('carmodal').classList.remove('on');
+    CUR = d.vehicle; localStorage.setItem('motoCar', CUR);
+    resetForms(); render(d); go('fuel');
+    toast('✅ 已新增「' + name + '」');
+  }).catch(e => toast('❌ ' + e.message, 4000)).finally(() => { btn.disabled = false; });
+}
+
 function focusOdo() { const o = $('f-odo'); o.focus(); o.select(); }
 
+/* ---------- 畫面 ---------- */
 function render(d) {
   D = d;
-  localStorage.setItem('motoDash', JSON.stringify(d));
-  // 統計
+  CUR = d.vehicle; localStorage.setItem('motoCar', CUR);
+  localStorage.setItem(dashKey(), JSON.stringify(d));
+
+  $('carbar').innerHTML = (d.vehicles || []).map(v =>
+    `<button class="chip${v.name === d.vehicle ? ' on' : ''}" data-car="${esc(v.name)}">🛵 ${esc(v.name)}</button>`).join('') +
+    '<button class="chip" data-add="1">＋ 新增車輛</button>';
+
   $('s-avg').textContent = fmt(d.avgKmpl, 1);
   $('s-last').textContent = fmt(d.lastKmpl, 1);
   $('s-month').textContent = '$' + fmt(d.thisMonth ? d.thisMonth.fuel : 0);
   $('s-recent').textContent = fmt(d.recentKmpl, 1);
   $('s-cpk').textContent = d.costPerKm ? '$' + fmt(d.costPerKm, 2) : '–';
   $('s-kpd').textContent = d.kmPerDay ? fmt(d.kmPerDay, 0) : '–';
-  $('price-info').textContent = d.price.price ? d.fuelType + ' 無鉛 $' + d.price.price + '（' + d.price.source + '）' : '⚠ 抓不到油價';
+  $('kmpl-hint').textContent = d.segCount ? '' :
+    (d.totalFuel ? '再加一次油（加到跳停）就會開始算油耗' : '記第一筆加油當起點，第二筆開始算油耗');
+  $('price-info').textContent = d.price.price ? d.fuelType + (d.fuelType === '柴油' ? '' : ' 無鉛') + ' $' + d.price.price + '（' + d.price.source + '）' : '⚠ 抓不到油價';
 
-  // 加油表單預填
   if (!$('f-odo').value || $('f-odo').dataset.auto === '1') { $('f-odo').value = d.estOdo || ''; $('f-odo').dataset.auto = '1'; }
   $('odo-hint').textContent = d.curOdo ? ('上次 ' + fmt(d.curOdo) + ' km' + (d.lastFuelTime ? '，' + Math.round((Date.now() - d.lastFuelTime) / 864e5) + ' 天前' : '') + (d.estOdo > d.curOdo ? '　（已預估目前里程，改最後幾位就好）' : '')) : '第一次使用：輸入目前里程表數字';
   $('quick').innerHTML = d.quick.map(v => `<button class="chip" onclick="pickAmount(${v})">$${v}</button>`).join('');
 
-  // 保養提醒
   const warn = d.maintStatus.filter(s => s.level === 'over' || s.level === 'soon');
-  $('alerts').innerHTML = warn.map(s => `<span class="alert ${s.level}" onclick="go('maint')">${s.level === 'over' ? '⚠ 該' : '⏰ 快要'}換${s.name}了　${remainText(s)}</span>`).join('');
+  $('alerts').innerHTML = warn.map(s => `<span class="alert ${s.level}" onclick="go('maint')">${s.level === 'over' ? '⚠ 該' : '⏰ 快要'}換${esc(s.name)}了　${remainText(s)}</span>`).join('');
 
-  // 保養頁
   $('m-odo').textContent = '目前約 ' + fmt(d.estOdo) + ' km';
-  $('m-status').innerHTML = d.maintStatus.map(s => {
+  $('m-status').innerHTML = d.maintStatus.length ? d.maintStatus.map(s => {
     const pct = Math.max(s.pctKm || 0, s.pctTime || 0);
     return `<div class="row" style="display:block">
-      <div style="display:flex;justify-content:space-between"><b>${s.name}</b><span class="lv-${s.level}">${s.level === 'unknown' ? '尚未登記' : remainText(s)}</span></div>
-      <div class="muted">${[s.km ? '每 ' + fmt(s.km) + ' km' : '', s.months ? s.months + ' 個月' : ''].filter(Boolean).join(' / ')}${s.lastOdo != null && s.level !== 'unknown' ? '　上次 ' + fmt(s.lastOdo) + ' km・' + fdate(s.lastTime) : ''}${s.note ? '　' + s.note : ''}</div>
+      <div style="display:flex;justify-content:space-between"><b>${esc(s.name)}</b><span class="lv-${s.level}">${s.level === 'unknown' ? '尚未登記' : remainText(s)}</span></div>
+      <div class="muted">${[s.km ? '每 ' + fmt(s.km) + ' km' : '', s.months ? s.months + ' 個月' : ''].filter(Boolean).join(' / ')}${s.lastOdo != null && s.level !== 'unknown' ? '　上次 ' + fmt(s.lastOdo) + ' km・' + fdate(s.lastTime) : ''}${s.note ? '　' + esc(s.note) : ''}</div>
       ${s.level !== 'unknown' ? `<div class="bar"><i class="bg-${s.level}" style="width:${Math.round(pct * 100)}%"></i></div>` : ''}
     </div>`;
-  }).join('');
+  }).join('') : '<div class="muted">沒有保養項目，請到試算表「保養項目」新增</div>';
   const sel = new Set([...document.querySelectorAll('#m-items .chip.on')].map(b => b.dataset.n));
-  $('m-items').innerHTML = d.itemNames.map(n => `<button class="chip${sel.has(n) ? ' on' : ''}" data-n="${n}" onclick="this.classList.toggle('on')">${n}</button>`).join('');
+  $('m-items').innerHTML = d.itemNames.map(n => `<button class="chip${sel.has(n) ? ' on' : ''}" data-n="${esc(n)}" onclick="this.classList.toggle('on')">${esc(n)}</button>`).join('');
   if (!$('m-odo-in').value) $('m-odo-in').value = d.estOdo || '';
   if (!$('m-date').value) $('m-date').value = today();
 
-  // 紀錄頁
   const max = Math.max(1, ...d.months.map(m => m.fuel + m.maint));
   $('months').innerHTML = d.months.map(m => `<div class="mbar"><span class="t">${m.month.slice(2).replace('-', '/')}</span>
     <span class="b"><i style="width:${m.fuel / max * 100}%;background:var(--pri)"></i><i style="width:${m.maint / max * 100}%;background:var(--soon)"></i></span>
     <span class="v">$${fmt(m.fuel + m.maint)}</span></div>`).join('');
   $('fuel-list').innerHTML = d.fuelList.length ? d.fuelList.map(f => `<div class="row">
-    <div><b>${fdate(f.time)}</b>　${fmt(f.odo)} km<div class="muted">$${fmt(f.amount)}・${fmt(f.liters, 2)} L${f.full ? '' : '・未加滿'}${f.note ? '・' + f.note : ''}</div></div>
-    <div style="text-align:right"><b>${f.kmpl ? fmt(f.kmpl, 1) : '–'}</b><div class="muted">${f.dist ? fmt(f.dist) + ' km' : 'km/L'}</div></div></div>`).join('') : '<div class="muted">還沒有紀錄</div>';
+    <div><b>${fdate(f.time)}</b>　${fmt(f.odo)} km<div class="muted">$${fmt(f.amount)}・${fmt(f.liters, 2)} L${f.full ? '' : '・未加滿'}${f.note ? '・' + esc(f.note) : ''}</div></div>
+    <div style="text-align:right">${f.anomaly ? '<b class="lv-soon">異常</b><div class="muted">里程有誤或漏記？</div>' : `<b>${f.kmpl ? fmt(f.kmpl, 1) : '–'}</b><div class="muted">${f.dist ? fmt(f.dist) + ' km' : 'km/L'}</div>`}</div></div>`).join('') : '<div class="muted">還沒有紀錄</div>';
   $('maint-list').innerHTML = d.maintList.length ? d.maintList.map(m => `<div class="row">
-    <div><b>${fdate(m.time)}</b>　${m.items}<div class="muted">${fmt(m.odo)} km${m.note ? '・' + m.note : ''}</div></div>
+    <div><b>${fdate(m.time)}</b>　${esc(m.items)}<div class="muted">${fmt(m.odo)} km${m.note ? '・' + esc(m.note) : ''}</div></div>
     <div>${m.amount ? '$' + fmt(m.amount) : ''}</div></div>`).join('') : '<div class="muted">還沒有紀錄</div>';
 }
 
@@ -422,9 +532,10 @@ $('f-odo').addEventListener('focus', e => e.target.select());
 $('f-odo').addEventListener('keydown', e => { if (e.key === 'Enter') $('f-amount').focus(); });
 $('f-amount').addEventListener('keydown', e => { if (e.key === 'Enter') submitFuel(); });
 
+/* ---------- 送出 ---------- */
 function submitFuel(force) {
   const data = {
-    odo: $('f-odo').value, amount: $('f-amount').value, liters: $('f-liters').value,
+    vehicle: CUR, odo: $('f-odo').value, amount: $('f-amount').value, liters: $('f-liters').value,
     full: !$('f-notfull').checked, note: $('f-note').value, force: !!force,
   };
   const btn = $('f-submit'); btn.disabled = true; btn.textContent = '記錄中…';
@@ -449,7 +560,7 @@ function submitFuel(force) {
 
 function submitMaint() {
   const items = [...document.querySelectorAll('#m-items .chip.on')].map(b => b.dataset.n);
-  const data = { items, odo: $('m-odo-in').value, date: $('m-date').value, amount: $('m-amount').value, note: $('m-note').value };
+  const data = { vehicle: CUR, items, odo: $('m-odo-in').value, date: $('m-date').value, amount: $('m-amount').value, note: $('m-note').value };
   const btn = $('m-submit'); btn.disabled = true; btn.textContent = '記錄中…';
   api('addMaint', data).then(d => {
     ['m-amount', 'm-note', 'm-odo-in', 'm-date'].forEach(id => $(id).value = '');
@@ -463,9 +574,193 @@ function submitMaint() {
 function undo(type) {
   const list = type === 'fuel' ? D.fuelList : D.maintList;
   if (!list.length) return;
-  if (!confirm('確定刪除試算表中「最後一列」的' + (type === 'fuel' ? '加油' : '保養') + '紀錄？')) return;
-  api(type === 'fuel' ? 'undoLastFuel' : 'undoLastMaint').then(d => { render(d); toast('已刪除'); })
+  if (!confirm('確定刪除「' + CUR + '」最後登記的一筆' + (type === 'fuel' ? '加油' : '保養') + '紀錄？')) return;
+  api(type === 'fuel' ? 'undoLastFuel' : 'undoLastMaint', { vehicle: CUR }).then(d => { render(d); toast('已刪除'); })
     .catch(e => toast('❌ ' + e.message, 4000));
+}
+
+/* ---------- CSV 匯入 ---------- */
+const FIELDS = {
+  fuel: [
+    { k: 'time', name: '日期', req: true, re: /日期|時間|date|time/i },
+    { k: 'odo', name: '里程', req: true, re: /里程|總里程|odo|mileage|odometer|公里數/i },
+    { k: 'liters', name: '公升', re: /公升|油量|加油量|liter|litre|volume|qty|quantity|^l$|\(l\)/i },
+    { k: 'price', name: '單價', re: /單價|油價|unit|price\/l|price per/i },
+    { k: 'amount', name: '金額', re: /金額|總價|總額|費用|花費|cost|total|amount|price|元/i },
+    { k: 'full', name: '加滿', re: /加滿|滿油|跳停|full/i },
+    { k: 'note', name: '備註', re: /備註|說明|note|memo|comment|remark/i },
+  ],
+  maint: [
+    { k: 'time', name: '日期', req: true, re: /日期|時間|date|time/i },
+    { k: 'odo', name: '里程', re: /里程|odo|mileage|odometer|公里數/i },
+    { k: 'items', name: '項目', req: true, re: /項目|保養|維修|item|service|type|category|title/i },
+    { k: 'amount', name: '金額', re: /金額|費用|花費|cost|total|amount|price|元/i },
+    { k: 'note', name: '備註', re: /備註|說明|note|memo|comment|remark/i },
+  ],
+};
+const NOT_ODO = /km\/l|油耗|consumption|efficiency|l\/100|trip|距離|行駛/i;
+let IMP = { type: 'fuel', header: [], rows: [], map: {} };
+
+function openImport() {
+  $('i-car').textContent = CUR;
+  $('i-file').value = ''; $('i-mapcard').style.display = 'none';
+  setImportType(IMP.type);
+  go('import');
+}
+
+function setImportType(t) {
+  IMP.type = t;
+  document.querySelectorAll('#i-type .chip').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  $('i-help').innerHTML = t === 'fuel'
+    ? '需要的欄位：<b>日期、里程</b>，加上<b>金額或公升</b>（有單價更準）。已存在相同里程的紀錄會自動略過，重複匯入不會變兩筆。'
+    : '需要的欄位：<b>日期、項目</b>（例如「機油」「齒輪油」，多項可用、或逗號分隔），里程和金額可有可無。';
+  if (IMP.header.length) { guessMap(); renderMap(); }
+}
+$('i-type').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) setImportType(b.dataset.t); });
+
+$('i-file').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const buf = await f.arrayBuffer();
+  let text;
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); }
+  catch (err) { text = new TextDecoder('big5').decode(buf); }   // Excel 中文 CSV 常是 Big5
+  text = text.replace(/^﻿/, '');
+  const all = parseCSV(text);
+  if (all.length < 2) return toast('❌ 檔案裡沒有資料');
+  // 找標題列：前 30 列中最像標題的那一列（相容有多個區塊的匯出檔）
+  let best = 0, bestScore = -1;
+  all.slice(0, 30).forEach((r, i) => {
+    const score = r.filter(c => c && [...FIELDS.fuel, ...FIELDS.maint].some(fd => fd.re.test(c))).length;
+    if (score > bestScore) { bestScore = score; best = i; }
+  });
+  IMP.header = all[best].map(h => h.trim());
+  IMP.rows = [];
+  for (let i = best + 1; i < all.length; i++) {
+    const r = all[i];
+    if (r[0] && /^#/.test(r[0].trim())) break;          // 下一個區塊
+    if (r.every(c => !String(c).trim())) continue;
+    IMP.rows.push(r);
+  }
+  guessMap(); renderMap();
+  $('i-mapcard').style.display = 'block';
+});
+
+function parseCSV(text) {
+  const first = text.split(/\r?\n/).find(l => l.trim()) || '';
+  const delim = [',', ';', '\t'].map(d => [d, first.split(d).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; }
+      else f += c;
+    } else if (c === '"') q = true;
+    else if (c === delim) { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(f); rows.push(row); row = []; f = '';
+    } else f += c;
+  }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  return rows;
+}
+
+function guessMap() {
+  IMP.map = {};
+  const used = new Set();
+  FIELDS[IMP.type].forEach(fd => {
+    const idx = IMP.header.findIndex((h, i) => !used.has(i) && fd.re.test(h) && !(fd.k === 'odo' && NOT_ODO.test(h)));
+    if (idx >= 0) { IMP.map[fd.k] = idx; used.add(idx); }
+  });
+}
+
+function renderMap() {
+  const opts = '<option value="">（不匯入）</option>' + IMP.header.map((h, i) => `<option value="${i}">${esc(h || '第 ' + (i + 1) + ' 欄')}</option>`).join('');
+  $('i-map').innerHTML = FIELDS[IMP.type].map(fd =>
+    `<span>${fd.name}${fd.req ? ' <span class="bad">*</span>' : ''}</span><select data-k="${fd.k}">${opts}</select>`).join('');
+  $('i-map').querySelectorAll('select').forEach(s => {
+    s.value = IMP.map[s.dataset.k] != null ? String(IMP.map[s.dataset.k]) : '';
+    s.onchange = () => { if (s.value === '') delete IMP.map[s.dataset.k]; else IMP.map[s.dataset.k] = +s.value; renderPreview(); };
+  });
+  renderPreview();
+}
+
+function num(v) {
+  if (v == null) return NaN;
+  const s = String(v).replace(/[^\d.\-]/g, '');
+  return s ? parseFloat(s) : NaN;
+}
+
+function parseDate(v) {
+  const s = String(v || '').trim();
+  if (!s) return NaN;
+  let m = s.match(/^(\d{2,4})\s*[-\/.年]\s*(\d{1,2})\s*[-\/.月]\s*(\d{1,2})\s*日?(?:[ T]+(?:上午|下午)?\s*(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+  if (m) {
+    let y = +m[1]; if (y < 200) y += 1911;             // 民國年
+    let h = m[4] != null ? +m[4] : 12;
+    if (/下午/.test(s) && h < 12) h += 12;
+    return new Date(y, m[2] - 1, +m[3], h, +(m[5] || 0), +(m[6] || 0)).getTime();
+  }
+  m = s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})(?:[ T]+(\d{1,2}):(\d{2}))?/);
+  if (m) {
+    let a = +m[1], b = +m[2];
+    const [mon, day] = a > 12 ? [b, a] : [a, b];        // 日/月/年 或 月/日/年
+    return new Date(+m[3], mon - 1, day, m[4] != null ? +m[4] : 12, +(m[5] || 0)).getTime();
+  }
+  const t = Date.parse(s);
+  return isNaN(t) ? NaN : t;
+}
+
+function mapRows() {
+  const g = (r, k) => IMP.map[k] != null ? r[IMP.map[k]] : undefined;
+  return IMP.rows.map(r => {
+    if (IMP.type === 'fuel') {
+      const fullRaw = g(r, 'full');
+      const o = {
+        time: parseDate(g(r, 'time')), odo: num(g(r, 'odo')), amount: num(g(r, 'amount')), liters: num(g(r, 'liters')),
+        price: num(g(r, 'price')), full: fullRaw == null || !/^\s*(0|false|否|n|no|x|未|partial)\s*$/i.test(String(fullRaw)),
+        note: String(g(r, 'note') || '').trim(),
+      };
+      o.err = isNaN(o.time) ? '日期' : !(o.odo > 0) ? '里程' : !(o.amount > 0 || o.liters > 0) ? '金額/公升' : '';
+      return o;
+    }
+    const o = { time: parseDate(g(r, 'time')), odo: num(g(r, 'odo')), items: String(g(r, 'items') || '').trim().replace(/[,，;；\/]+\s*/g, '、'), amount: num(g(r, 'amount')), note: String(g(r, 'note') || '').trim() };
+    o.err = isNaN(o.time) ? '日期' : !o.items ? '項目' : '';
+    return o;
+  });
+}
+
+function renderPreview() {
+  const rows = mapRows();
+  const ok = rows.filter(r => !r.err);
+  const cols = FIELDS[IMP.type].filter(fd => IMP.map[fd.k] != null);
+  const cell = (r, k) => k === 'time' ? (isNaN(r.time) ? '<span class="bad">?</span>' : fdateY(r.time))
+    : k === 'full' ? (r.full ? '是' : '否') : (typeof r[k] === 'number' ? (isNaN(r[k]) ? '' : fmt(r[k], k === 'odo' ? 0 : 2)) : esc(r[k]));
+  $('i-preview').innerHTML = `<table><tr>${cols.map(c => `<th>${c.name}</th>`).join('')}<th></th></tr>` +
+    rows.slice(0, 6).map(r => `<tr>${cols.map(c => `<td>${cell(r, c.k)}</td>`).join('')}<td class="bad">${r.err ? '缺' + r.err : ''}</td></tr>`).join('') + '</table>';
+  const missing = FIELDS[IMP.type].filter(fd => fd.req && IMP.map[fd.k] == null).map(fd => fd.name);
+  $('i-summary').innerHTML = missing.length ? `<span class="bad">請指定欄位：${missing.join('、')}</span>`
+    : `共 ${rows.length} 列，可匯入 <b>${ok.length}</b> 列${rows.length - ok.length ? `，<span class="bad">${rows.length - ok.length} 列資料不完整會略過</span>` : ''}`;
+  $('i-submit').disabled = !!missing.length || !ok.length;
+  $('i-submit').textContent = `匯入 ${ok.length} 筆到「${CUR}」`;
+}
+
+async function doImport() {
+  const rows = mapRows().filter(r => !r.err).map(r => { const o = Object.assign({}, r); delete o.err; Object.keys(o).forEach(k => { if (typeof o[k] === 'number' && isNaN(o[k])) delete o[k]; }); return o; });
+  const btn = $('i-submit'); btn.disabled = true;
+  let imported = 0, skipped = 0, last = null;
+  try {
+    for (let i = 0; i < rows.length; i += 400) {
+      btn.textContent = `匯入中… ${Math.min(i + 400, rows.length)}/${rows.length}`;
+      last = await api(IMP.type === 'fuel' ? 'importFuel' : 'importMaint', { vehicle: CUR, rows: rows.slice(i, i + 400) });
+      imported += last.imported; skipped += last.skipped;
+    }
+    render(last.dash);
+    go('log');
+    toast(`✅ 匯入 ${imported} 筆` + (skipped ? `，略過 ${skipped} 筆（重複或不完整）` : ''), 4000);
+  } catch (e) {
+    toast('❌ ' + e.message + (imported ? `（已匯入 ${imported} 筆）` : ''), 5000);
+  } finally { btn.disabled = false; renderPreview(); }
 }
 
 load();

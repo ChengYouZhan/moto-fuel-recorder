@@ -1,5 +1,5 @@
 /**
- * 油耗本 — 機車油耗 & 保養管理（Google Apps Script 網頁應用程式）
+ * 油耗本 — 機車油耗 & 保養管理（Google Apps Script 後端 API）
  * 資料全部存在綁定的這份 Google 試算表裡，可直接在試算表中修改。
  * 前端是另外架設的 PWA，透過 doPost 呼叫這裡。
  */
@@ -8,46 +8,47 @@ const SHEET_FUEL = '加油紀錄';
 const SHEET_MAINT = '保養紀錄';
 const SHEET_ITEMS = '保養項目';
 const SHEET_CONF = '設定';
+const SHEET_CARS = '車輛';
 const DAY = 24 * 3600 * 1000;
+const SCHEMA = '2';
 
 // Google 登入用的 OAuth Client ID（公開資訊，不是密碼）
 const GOOGLE_CLIENT_ID = '925174537220-kp3aqvar48kl9cu475puk58cga7v0gv0.apps.googleusercontent.com';
 
-const FUEL_HEADERS = ['時間', '里程', '金額', '油價', '公升', '加滿', '備註'];
-const MAINT_HEADERS = ['時間', '里程', '項目', '金額', '備註'];
-const ITEM_HEADERS = ['項目', '間隔公里', '間隔月數', '備註'];
+const FUEL_HEADERS = ['時間', '里程', '金額', '油價', '公升', '加滿', '備註', '車輛'];
+const MAINT_HEADERS = ['時間', '里程', '項目', '金額', '備註', '車輛'];
+const ITEM_HEADERS = ['項目', '間隔公里', '間隔月數', '備註', '車輛（空白=全部車）'];
+const CAR_HEADERS = ['名稱', '油種', '手動油價', '備註'];
+const DEFAULT_CAR = 'JET SL 158';
+const FUEL_TYPES = ['92', '95', '98', '柴油'];
 
 // SYM JET SL 158 參考值，請依保養手冊／車行建議在「保養項目」工作表調整
 const DEFAULT_ITEMS = [
-  ['機油', 1000, 3, '新車首次 300 km'],
-  ['齒輪油', 3000, '', ''],
-  ['空氣濾清器', 6000, 12, ''],
-  ['火星塞', 10000, '', ''],
-  ['驅動皮帶', 15000, '', '順便檢查普利珠、離合器'],
-  ['冷卻液', 20000, 24, ''],
-  ['煞車油', '', 24, ''],
-  ['電瓶', '', 24, '檢查電壓'],
-  ['輪胎', 15000, '', '依胎紋磨耗為準'],
+  ['機油', 1000, 3, '新車首次 300 km', ''],
+  ['齒輪油', 3000, '', '', ''],
+  ['空氣濾清器', 6000, 12, '', ''],
+  ['火星塞', 10000, '', '', ''],
+  ['驅動皮帶', 15000, '', '順便檢查普利珠、離合器', ''],
+  ['冷卻液', 20000, 24, '', ''],
+  ['煞車油', '', 24, '', ''],
+  ['電瓶', '', 24, '檢查電壓', ''],
+  ['輪胎', 15000, '', '依胎紋磨耗為準', ''],
 ];
 
-const CONF_DEFAULT = [
-  ['油種', '92'],
-  ['手動油價', ''],      // 填數字則固定用這個油價，留空自動抓中油牌價
-  ['上次油價', ''],
-  ['上次油價時間', ''],
-];
+/* ---------------- 密鑰與登入 ---------------- */
 
-/* ---------------- 進入點（PWA 用的 JSON API） ---------------- */
-
-/**
- * 第一次使用：在 Apps Script 編輯器上方選「getToken」→ 執行，
- * 再到「執行記錄」複製密鑰，貼到 PWA 的設定畫面。
- */
+/** 手動取得密鑰：選 getToken → 執行 → 看執行記錄 */
 function getToken() {
   const t = token_();
   setup_();
   Logger.log('你的密鑰：' + t);
   return t;
+}
+
+/** 想換密鑰（例如手機遺失）時執行這個，舊密鑰立刻失效，各裝置重新 Google 登入即可 */
+function resetToken() {
+  PropertiesService.getScriptProperties().deleteProperty('TOKEN');
+  return getToken();
 }
 
 function token_() {
@@ -76,11 +77,7 @@ function login_(idToken) {
   return { token: token_() };
 }
 
-/** 想換密鑰（例如手機遺失）時執行這個，舊密鑰立刻失效 */
-function resetToken() {
-  PropertiesService.getScriptProperties().deleteProperty('TOKEN');
-  return getToken();
-}
+/* ---------------- 進入點 ---------------- */
 
 function doGet() {
   return ContentService.createTextOutput('油耗本 API 運作中');
@@ -90,34 +87,41 @@ function doPost(e) {
   let res;
   try {
     const req = JSON.parse(e.postData.contents);
+    const d = req.data || {};
     if (req.action === 'login') {
-      return ContentService.createTextOutput(JSON.stringify({ ok: true, data: login_(req.data && req.data.idToken) }))
-        .setMimeType(ContentService.MimeType.JSON);
+      res = { ok: true, data: login_(d.idToken) };
+    } else {
+      const token = PropertiesService.getScriptProperties().getProperty('TOKEN');
+      if (!token || req.token !== token) throw new Error('密鑰錯誤');
+      const actions = {
+        dashboard: () => getDashboard_(d.vehicle),
+        addFuel: () => addFuel_(d),
+        undoLastFuel: () => undoLast_(SHEET_FUEL, 8, d.vehicle),
+        addMaint: () => addMaint_(d),
+        undoLastMaint: () => undoLast_(SHEET_MAINT, 6, d.vehicle),
+        addVehicle: () => addVehicle_(d),
+        importFuel: () => importFuel_(d),
+        importMaint: () => importMaint_(d),
+      };
+      const fn = actions[req.action];
+      if (!fn) throw new Error('未知的動作');
+      const lock = LockService.getScriptLock();
+      lock.waitLock(20000);
+      try { setup_(); res = { ok: true, data: fn() }; } finally { lock.releaseLock(); }
     }
-    const token = PropertiesService.getScriptProperties().getProperty('TOKEN');
-    if (!token || req.token !== token) throw new Error('密鑰錯誤');
-    const actions = {
-      dashboard: () => getDashboard_(),
-      addFuel: () => addFuel_(req.data || {}),
-      undoLastFuel: () => undoLastFuel_(),
-      addMaint: () => addMaint_(req.data || {}),
-      undoLastMaint: () => undoLastMaint_(),
-    };
-    const fn = actions[req.action];
-    if (!fn) throw new Error('未知的動作');
-    const lock = LockService.getScriptLock();
-    lock.waitLock(20000);
-    try { res = { ok: true, data: fn() }; } finally { lock.releaseLock(); }
   } catch (err) {
     res = { ok: false, error: err.message };
   }
   return ContentService.createTextOutput(JSON.stringify(res)).setMimeType(ContentService.MimeType.JSON);
 }
 
-/* ---------------- 初始化 ---------------- */
+/* ---------------- 初始化／升級 ---------------- */
 
 function setup_() {
+  const props = PropertiesService.getScriptProperties();
   const ss = SpreadsheetApp.getActive();
+  if (props.getProperty('SCHEMA') === SCHEMA && ss.getSheetByName(SHEET_CARS)) return;
+
   const ensure = (name, headers, rows) => {
     let sh = ss.getSheetByName(name);
     if (sh) return sh;
@@ -130,63 +134,102 @@ function setup_() {
   ensure(SHEET_FUEL, FUEL_HEADERS);
   ensure(SHEET_MAINT, MAINT_HEADERS);
   ensure(SHEET_ITEMS, ITEM_HEADERS, DEFAULT_ITEMS);
-  ensure(SHEET_CONF, ['設定', '值'], CONF_DEFAULT);
+  ensure(SHEET_CONF, ['設定', '值'], [['手動油價', '']]);
+  const oldType = String(getConf_()['油種'] || '92').trim();
+  ensure(SHEET_CARS, CAR_HEADERS, [[DEFAULT_CAR, FUEL_TYPES.indexOf(oldType) >= 0 ? oldType : '92', '', '']]);
+
+  // 舊版資料表補上「車輛」欄標題（舊資料的車輛欄空白 = 第一台車）
+  [[SHEET_FUEL, FUEL_HEADERS], [SHEET_MAINT, MAINT_HEADERS], [SHEET_ITEMS, ITEM_HEADERS]].forEach(([name, h]) => {
+    ss.getSheetByName(name).getRange(1, 1, 1, h.length).setValues([h]).setFontWeight('bold');
+  });
+  props.setProperty('SCHEMA', SCHEMA);
 }
 
 function sheet_(name) { return SpreadsheetApp.getActive().getSheetByName(name); }
 
 function getConf_() {
   const sh = sheet_(SHEET_CONF);
-  const n = sh.getLastRow();
   const conf = {};
+  if (!sh) return conf;
+  const n = sh.getLastRow();
   if (n >= 2) sh.getRange(2, 1, n - 1, 2).getValues().forEach(r => { conf[String(r[0]).trim()] = r[1]; });
   return conf;
 }
 
-function setConf_(key, val) {
-  const sh = sheet_(SHEET_CONF);
+/* ---------------- 車輛 ---------------- */
+
+function getCars_() {
+  const sh = sheet_(SHEET_CARS);
   const n = sh.getLastRow();
-  const keys = n >= 2 ? sh.getRange(2, 1, n - 1, 1).getValues().map(r => String(r[0]).trim()) : [];
-  const i = keys.indexOf(key);
-  if (i >= 0) sh.getRange(i + 2, 2).setValue(val);
-  else sh.appendRow([key, val]);
+  const cars = n < 2 ? [] : sh.getRange(2, 1, n - 1, 3).getValues()
+    .filter(r => String(r[0]).trim())
+    .map(r => {
+      const fuel = String(r[1]).trim();
+      return { name: String(r[0]).trim(), fuel: FUEL_TYPES.indexOf(fuel) >= 0 ? fuel : '92', manual: Number(r[2]) || 0 };
+    });
+  return cars.length ? cars : [{ name: DEFAULT_CAR, fuel: '92', manual: 0 }];
+}
+
+function resolveCar_(name, cars) {
+  cars = cars || getCars_();
+  name = String(name || '').trim();
+  return cars.find(c => c.name === name) || cars[0];
+}
+
+/** 車輛欄空白的舊資料算第一台車 */
+function carOf_(v, defName) { return String(v || '').trim() || defName; }
+
+function addVehicle_(d) {
+  const name = String(d.name || '').trim();
+  if (!name) throw new Error('請輸入車輛名稱');
+  if (name.length > 30) throw new Error('名稱太長');
+  const cars = getCars_();
+  if (cars.some(c => c.name === name)) throw new Error('已經有「' + name + '」了');
+  const fuel = FUEL_TYPES.indexOf(String(d.fuel)) >= 0 ? String(d.fuel) : '92';
+  sheet_(SHEET_CARS).appendRow([name, fuel, '', '']);
+  return getDashboard_(name);
 }
 
 /* ---------------- 油價 ---------------- */
 
-function getFuelPrice_() {
-  const conf = getConf_();
-  const manual = parseFloat(conf['手動油價']);
-  if (manual > 0) return { price: manual, source: '手動設定' };
-
+function getPrices_() {
   const cache = CacheService.getScriptCache();
-  const cached = cache.get('price');
+  const cached = cache.get('prices');
   if (cached) return JSON.parse(cached);
-
-  const type = String(conf['油種'] || '92').trim();
+  const props = PropertiesService.getScriptProperties();
   try {
     const xml = UrlFetchApp.fetch(
       'https://vipmbr.cpc.com.tw/CPCSTN/ListPriceWebService.asmx/getCPCMainProdListPrice_XML',
       { muteHttpExceptions: true }
     ).getContentText();
-    const blocks = xml.split(/<\/Table>/i);
-    for (const b of blocks) {
+    const map = {};
+    xml.split(/<\/Table>/i).forEach(b => {
       const name = (b.match(/<[^>]*產品名稱[^>]*>([^<]*)</) || [])[1] || '';
-      if (name.indexOf(type + '無鉛') < 0) continue;
       const p = parseFloat((b.match(/<[^>]*牌價[^>]*>\s*([\d.]+)\s*</) || [])[1]);
-      if (p > 0) {
-        const r = { price: p, source: '中油牌價' };
-        cache.put('price', JSON.stringify(r), 6 * 3600);
-        setConf_('上次油價', p);
-        setConf_('上次油價時間', new Date());
-        return r;
-      }
+      if (!(p > 0)) return;
+      const m = name.match(/(9[258])無鉛/);
+      if (m && !map[m[1]]) map[m[1]] = p;
+      else if (/超級柴油/.test(name) && !map['柴油']) map['柴油'] = p;
+    });
+    if (Object.keys(map).length) {
+      const r = { map, source: '中油牌價' };
+      cache.put('prices', JSON.stringify(r), 6 * 3600);
+      props.setProperty('LASTPRICES', JSON.stringify(map));
+      return r;
     }
   } catch (e) { /* 抓不到就用上次的 */ }
+  const last = JSON.parse(props.getProperty('LASTPRICES') || '{}');
+  if (!last['92']) { const old = parseFloat(getConf_()['上次油價']); if (old > 0) last['92'] = old; }
+  return { map: last, source: '上次油價' };
+}
 
-  const last = parseFloat(conf['上次油價']);
-  if (last > 0) return { price: last, source: '上次油價' };
-  return { price: 0, source: '無' };
+function fuelPrice_(car) {
+  if (car.manual > 0) return { price: car.manual, source: '手動設定' };
+  const g = parseFloat(getConf_()['手動油價']);
+  if (g > 0) return { price: g, source: '手動設定' };
+  const pr = getPrices_();
+  const p = Number(pr.map[car.fuel]) || 0;
+  return p ? { price: p, source: pr.source } : { price: 0, source: '無' };
 }
 
 /* ---------------- 讀取 ---------------- */
@@ -197,12 +240,13 @@ function toMs_(d) {
   return isNaN(t) ? 0 : t;
 }
 
-function readFuel_() {
+function readFuel_(carName, defName) {
   const sh = sheet_(SHEET_FUEL);
   const n = sh.getLastRow();
   if (n < 2) return [];
   const out = [];
-  sh.getRange(2, 1, n - 1, 7).getValues().forEach((r, i) => {
+  sh.getRange(2, 1, n - 1, 8).getValues().forEach((r, i) => {
+    if (carOf_(r[7], defName) !== carName) return;
     const odo = Number(r[1]);
     if (!(odo > 0)) return;
     const amount = Number(r[2]) || 0;
@@ -217,7 +261,7 @@ function readFuel_() {
   return out;
 }
 
-/** 跳停（加滿）法：兩次加滿之間的里程 ÷ 這段期間加的油 */
+/** 跳停（加滿）法：兩次加滿之間的里程 ÷ 這段期間加的油；不合理的值（<3 或 >120 km/L）標為異常 */
 function computeFuel_(fuel) {
   let baseOdo = null, accL = 0, accAmt = 0;
   fuel.forEach(f => {
@@ -225,50 +269,57 @@ function computeFuel_(fuel) {
     accAmt += f.amount;
     if (!f.full) return;
     if (baseOdo != null && accL > 0 && f.odo > baseOdo) {
-      f.dist = f.odo - baseOdo;
-      f.segLiters = accL;
-      f.segAmount = accAmt;
-      f.kmpl = f.dist / accL;
+      const k = (f.odo - baseOdo) / accL;
+      if (k >= 3 && k <= 120) {
+        f.dist = f.odo - baseOdo;
+        f.segLiters = accL;
+        f.segAmount = accAmt;
+        f.kmpl = k;
+      } else {
+        f.anomaly = true;   // 多半是里程打錯或中間漏記，不列入平均
+      }
     }
     baseOdo = f.odo; accL = 0; accAmt = 0;
   });
   return fuel;
 }
 
-function readMaint_() {
+function readMaint_(carName, defName) {
   const sh = sheet_(SHEET_MAINT);
   const n = sh.getLastRow();
   if (n < 2) return [];
   const out = [];
-  sh.getRange(2, 1, n - 1, 5).getValues().forEach((r, i) => {
-    const odo = Number(r[1]) || 0;
+  sh.getRange(2, 1, n - 1, 6).getValues().forEach((r, i) => {
+    if (carOf_(r[5], defName) !== carName) return;
     const items = String(r[2] || '').trim();
     if (!items) return;
-    out.push({ row: i + 2, time: toMs_(r[0]), odo, items, amount: Number(r[3]) || 0, note: String(r[4] || '') });
+    out.push({ row: i + 2, time: toMs_(r[0]), odo: Number(r[1]) || 0, items, amount: Number(r[3]) || 0, note: String(r[4] || '') });
   });
   out.sort((a, b) => a.time - b.time || a.odo - b.odo);
   return out;
 }
 
-function readItems_() {
+function readItems_(carName) {
   const sh = sheet_(SHEET_ITEMS);
   const n = sh.getLastRow();
   if (n < 2) return [];
-  return sh.getRange(2, 1, n - 1, 4).getValues()
-    .filter(r => String(r[0]).trim())
+  return sh.getRange(2, 1, n - 1, 5).getValues()
+    .filter(r => String(r[0]).trim() && (!String(r[4]).trim() || String(r[4]).trim() === carName))
     .map(r => ({ name: String(r[0]).trim(), km: Number(r[1]) || 0, months: Number(r[2]) || 0, note: String(r[3] || '') }));
 }
 
 /* ---------------- 主畫面資料 ---------------- */
 
-function getDashboard_() {
-  setup_();
+function getDashboard_(vehicle) {
   const tz = Session.getScriptTimeZone();
   const now = Date.now();
-  const fuel = computeFuel_(readFuel_());
-  const maint = readMaint_();
-  const items = readItems_();
-  const price = getFuelPrice_();
+  const cars = getCars_();
+  const car = resolveCar_(vehicle, cars);
+  const def = cars[0].name;
+  const fuel = computeFuel_(readFuel_(car.name, def));
+  const maint = readMaint_(car.name, def);
+  const items = readItems_(car.name);
+  const price = fuelPrice_(car);
 
   let curOdo = 0;
   fuel.forEach(f => { curOdo = Math.max(curOdo, f.odo); });
@@ -348,18 +399,21 @@ function getDashboard_() {
   maintStatus.sort((a, b) => order[a.level] - order[b.level]);
 
   return {
+    vehicle: car.name,
+    vehicles: cars.map(c => ({ name: c.name, fuel: c.fuel })),
     price,
-    fuelType: String(getConf_()['油種'] || '92'),
+    fuelType: car.fuel,
     curOdo, estOdo, kmPerDay,
     lastFuelTime: lastFuel ? lastFuel.time : null,
     avgKmpl, recentKmpl, lastKmpl, costPerKm,
+    segCount: segs.length,
     thisMonth,
     months: Object.keys(months).map(k => Object.assign({ month: k }, months[k])),
     quick,
     maintStatus,
     itemNames: items.map(i => i.name),
     fuelList: fuel.slice(-40).reverse().map(f => ({
-      time: f.time, odo: f.odo, amount: f.amount, liters: f.liters, full: f.full, kmpl: f.kmpl || null, dist: f.dist || null, note: f.note,
+      time: f.time, odo: f.odo, amount: f.amount, liters: f.liters, full: f.full, kmpl: f.kmpl || null, dist: f.dist || null, anomaly: !!f.anomaly, note: f.note,
     })),
     maintList: maint.slice(-30).reverse(),
     totalFuel: fuel.length,
@@ -369,41 +423,100 @@ function getDashboard_() {
 /* ---------------- 寫入 ---------------- */
 
 function addFuel_(d) {
+  const cars = getCars_();
+  const car = resolveCar_(d.vehicle, cars);
   const odo = Number(d.odo), amount = Number(d.amount);
   if (!(odo > 0)) throw new Error('請輸入里程');
   if (!(amount > 0)) throw new Error('請輸入金額');
-  const fuel = readFuel_();
+  const fuel = readFuel_(car.name, cars[0].name);
   const lastOdo = fuel.length ? fuel[fuel.length - 1].odo : 0;
   if (odo <= lastOdo && !d.force) throw new Error('里程 ' + odo + ' 沒有比上一筆 ' + lastOdo + ' 大，確定要記嗎？');
 
-  const p = getFuelPrice_().price;
+  const p = fuelPrice_(car).price;
   let liters = Number(d.liters) || 0;
   if (!liters && p) liters = amount / p;
   const t = Number(d.time);
   sheet_(SHEET_FUEL).appendRow([
-    t > 0 ? new Date(t) : new Date(), odo, amount, p || '', liters ? Math.round(liters * 100) / 100 : '', d.full !== false, d.note || '',
+    t > 0 ? new Date(t) : new Date(), odo, amount, p || '', liters ? Math.round(liters * 100) / 100 : '', d.full !== false, d.note || '', car.name,
   ]);
-  return getDashboard_();
-}
-
-function undoLastFuel_() {
-  const sh = sheet_(SHEET_FUEL);
-  if (sh.getLastRow() >= 2) sh.deleteRow(sh.getLastRow());
-  return getDashboard_();
+  return getDashboard_(car.name);
 }
 
 function addMaint_(d) {
+  const car = resolveCar_(d.vehicle);
   const odo = Number(d.odo);
   const items = (d.items || []).filter(String);
   if (!items.length) throw new Error('請至少選一個保養項目');
   if (!(odo > 0)) throw new Error('請輸入里程');
   const date = d.date ? new Date(d.date + 'T12:00:00') : new Date();
-  sheet_(SHEET_MAINT).appendRow([date, odo, items.join('、'), Number(d.amount) || '', d.note || '']);
-  return getDashboard_();
+  sheet_(SHEET_MAINT).appendRow([date, odo, items.join('、'), Number(d.amount) || '', d.note || '', car.name]);
+  return getDashboard_(car.name);
 }
 
-function undoLastMaint_() {
-  const sh = sheet_(SHEET_MAINT);
-  if (sh.getLastRow() >= 2) sh.deleteRow(sh.getLastRow());
-  return getDashboard_();
+/** 刪除這台車在試算表中最下面的一列 */
+function undoLast_(sheetName, carCol, vehicle) {
+  const cars = getCars_();
+  const car = resolveCar_(vehicle, cars);
+  const sh = sheet_(sheetName);
+  const n = sh.getLastRow();
+  if (n >= 2) {
+    const col = sh.getRange(2, carCol, n - 1, 1).getValues();
+    for (let i = col.length - 1; i >= 0; i--) {
+      if (carOf_(col[i][0], cars[0].name) === car.name) { sh.deleteRow(i + 2); break; }
+    }
+  }
+  return getDashboard_(car.name);
+}
+
+/* ---------------- CSV 匯入 ---------------- */
+
+function appendRows_(sh, rows) {
+  if (!rows.length) return;
+  sh.getRange(sh.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
+}
+
+function importFuel_(d) {
+  const cars = getCars_();
+  const car = resolveCar_(d.vehicle, cars);
+  const existing = new Set(readFuel_(car.name, cars[0].name).map(f => f.odo));
+  const nowPrice = fuelPrice_(car).price;
+  const out = [];
+  let skipped = 0;
+  (d.rows || []).forEach(r => {
+    const odo = Number(r.odo), t = Number(r.time);
+    let amount = Number(r.amount) || 0, liters = Number(r.liters) || 0, price = Number(r.price) || 0;
+    if (!(odo > 0) || !(t > 0) || existing.has(odo)) { skipped++; return; }
+    let note = String(r.note || '');
+    if (!price && amount && liters) price = amount / liters;
+    if (!amount && liters && price) amount = liters * price;
+    if (!liters && amount && price) liters = amount / price;
+    if (!liters && amount && nowPrice) { price = nowPrice; liters = amount / price; note = (note ? note + ' ' : '') + '(油價估算)'; }
+    if (!amount && !liters) { skipped++; return; }
+    existing.add(odo);
+    out.push([new Date(t), odo, Math.round(amount * 100) / 100 || '', price ? Math.round(price * 100) / 100 : '',
+      liters ? Math.round(liters * 100) / 100 : '', r.full !== false, note, car.name]);
+  });
+  out.sort((a, b) => a[1] - b[1]);
+  appendRows_(sheet_(SHEET_FUEL), out);
+  return { imported: out.length, skipped, dash: getDashboard_(car.name) };
+}
+
+function importMaint_(d) {
+  const cars = getCars_();
+  const car = resolveCar_(d.vehicle, cars);
+  const key = (t, odo, items) => new Date(t).toDateString() + '|' + odo + '|' + items;
+  const existing = new Set(readMaint_(car.name, cars[0].name).map(m => key(m.time, m.odo, m.items)));
+  const out = [];
+  let skipped = 0;
+  (d.rows || []).forEach(r => {
+    const t = Number(r.time), odo = Number(r.odo) || 0, items = String(r.items || '').trim();
+    if (!(t > 0) || !items) { skipped++; return; }
+    const k = key(t, odo, items);
+    if (existing.has(k)) { skipped++; return; }
+    existing.add(k);
+    out.push([new Date(t), odo || '', items, Number(r.amount) || '', String(r.note || ''), car.name]);
+  });
+  out.sort((a, b) => a[0] - b[0]);
+  appendRows_(sheet_(SHEET_MAINT), out);
+  return { imported: out.length, skipped, dash: getDashboard_(car.name) };
 }
